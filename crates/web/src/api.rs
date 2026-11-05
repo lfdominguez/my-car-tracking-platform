@@ -480,8 +480,11 @@ fn status_error(status: u16, body: &str) -> ApiError {
         _ => "api.failed",
     });
     ApiError::Message(match (status, server_msg) {
-        // Rate limits read the same whatever the server wording.
-        (429, _) => fallback.to_string(),
+        // For these the server only says the generic English reason ("Not found",
+        // "Forbidden"…), so the translated text is both localised and clearer.
+        (403 | 404 | 408 | 413 | 429, _) => fallback.to_string(),
+        // Validation errors (400/422) and conflicts carry a specific message
+        // worth showing as is.
         (_, Some(m)) => m,
         (_, None) => fallback.to_string(),
     })
