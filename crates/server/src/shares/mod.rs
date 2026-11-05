@@ -254,6 +254,27 @@ async fn update_share(
     Ok(Json(row))
 }
 
+/// Delete the places and alert rules `user_id` set up on `car_id`. Called when their
+/// share ends: both notify their owner about the car (arrivals, speeding, trip left
+/// open), so keeping them would leak the car's whereabouts after access is gone.
+pub(crate) async fn forget_member_watches(
+    pool: &sqlx::PgPool,
+    car_id: Uuid,
+    user_id: Uuid,
+) -> AppResult<()> {
+    for sql in [
+        "DELETE FROM geofences WHERE car_id = $1 AND user_id = $2",
+        "DELETE FROM alert_rules WHERE car_id = $1 AND user_id = $2",
+    ] {
+        sqlx::query(sql)
+            .bind(car_id)
+            .bind(user_id)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
 async fn delete_share(
     State(state): State<AppState>,
     user: AuthUser,
@@ -274,6 +295,7 @@ async fn delete_share(
     // Ingest tokens they created would otherwise keep writing into this car.
     let devices_revoked =
         crate::devices::revoke_devices_created_by(&state.pool, car_id, target_user_id).await?;
+    forget_member_watches(&state.pool, car_id, target_user_id).await?;
 
     let ip = client_ip(
         &headers,

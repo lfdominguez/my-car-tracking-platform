@@ -154,6 +154,60 @@ async fn removing_an_editor_revokes_the_devices_they_created() {
 }
 
 #[tokio::test]
+async fn ending_a_share_drops_the_members_places_and_alert_rules() {
+    let Some(base) = start_server().await else {
+        eprintln!("skipping: DATABASE_URL not set or DB unavailable");
+        return;
+    };
+    let owner = login(&base).await;
+    let viewer = login(&base).await;
+    let car_id = create_car(&base, &owner).await;
+    common::share_car(&base, &owner, &car_id, &viewer, "viewer").await;
+
+    let resp = viewer
+        .client
+        .post(format!("{base}/api/geofences"))
+        .json(&json!({
+            "name": "watch", "car_id": car_id, "center_lat": 0.0,
+            "center_lon": 0.0, "radius_m": 100.0, "notify": true,
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+    let resp = viewer
+        .client
+        .post(format!("{base}/api/cars/{car_id}/alert-rules"))
+        .json(&json!({ "kind": "speeding", "threshold": 50.0 }))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+
+    let resp = owner
+        .client
+        .delete(format!("{base}/api/cars/{car_id}/shares/{}", viewer.id))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+
+    let pool = common::pool().await;
+    for sql in [
+        "SELECT COUNT(*) FROM geofences WHERE car_id = $1::uuid AND user_id = $2::uuid",
+        "SELECT COUNT(*) FROM alert_rules WHERE car_id = $1::uuid AND user_id = $2::uuid",
+    ] {
+        let left: i64 = sqlx::query_scalar(sql)
+            .bind(&car_id)
+            .bind(&viewer.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0, "the former member's watch must be gone: {sql}");
+    }
+}
+
+#[tokio::test]
 async fn same_site_post_with_the_session_cookie_is_rejected() {
     let Some(base) = start_server().await else {
         eprintln!("skipping: DATABASE_URL not set or DB unavailable");

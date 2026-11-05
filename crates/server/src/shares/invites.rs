@@ -192,6 +192,7 @@ pub async fn leave_share(
         .execute(&state.pool)
         .await?;
     let revoked = crate::devices::revoke_devices_created_by(&state.pool, car_id, user.id).await?;
+    super::forget_member_watches(&state.pool, car_id, user.id).await?;
     let car_id_str = car_id.to_string();
     audit::record(
         &state.pool,
