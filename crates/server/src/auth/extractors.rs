@@ -3,7 +3,7 @@ use axum::http::request::Parts;
 use axum_extra::extract::CookieJar;
 use uuid::Uuid;
 
-use crate::auth::session::{SESSION_COOKIE, load_session_user};
+use crate::auth::session::{load_session_user, session_cookie_name};
 use crate::error::AppError;
 use crate::state::AppState;
 use crate::units::UnitSystem;
@@ -29,7 +29,8 @@ impl FromRequestParts<AppState> for AuthUser {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
-        let Some(cookie) = jar.get(SESSION_COOKIE) else {
+        let secure = state.config.public_base_url.starts_with("https");
+        let Some(cookie) = jar.get(session_cookie_name(secure)) else {
             return Err(AppError::Unauthorized);
         };
         let user = load_session_user(state, cookie.value())
