@@ -1654,12 +1654,14 @@ pub fn TripTelemetryDashboard(
 
     let chips = Memo::new(move |_| {
         let unit_prefs = prefs.get();
-        let raw = points.get();
-        if raw.is_empty() {
-            return Vec::new();
-        }
         let trip_eco = trip_economy.and_then(|s| s.get());
-        build_signal_chips(&raw, &unit_prefs, trip_eco)
+        points.with(|raw| {
+            if raw.is_empty() {
+                Vec::new()
+            } else {
+                build_signal_chips(raw, &unit_prefs, trip_eco)
+            }
+        })
     });
 
     let model = Memo::new(move |_| {
@@ -1670,11 +1672,40 @@ pub fn TripTelemetryDashboard(
         let system = unit_prefs.system;
         let ul = &unit_prefs.labels;
         let want_smooth = smooth.get();
-        let raw = points.get();
-        if raw.is_empty() {
+        // Read in place: `get()` would clone up to 2,000 points on every rebuild.
+        let (pts, has_obd, trip_key) = points.with(|raw| {
+            let has_obd = raw.iter().any(|p| {
+                coalesce_speed(p).is_some()
+                    || coalesce_rpm(p).is_some()
+                    || p.fuel_consumption_rate.is_some()
+                    || p.engine_load_pct.is_some()
+                    || p.absolute_engine_load_pct.is_some()
+                    || p.short_term_fuel_trim_pct.is_some()
+                    || p.long_term_fuel_trim_pct.is_some()
+                    || p.fuel_level_pct.is_some()
+                    || p.accelerator_pedal_pct.is_some()
+                    || p.ambient_air_temp_c.is_some()
+                    || p.odometer_value_km.is_some()
+                    || p.engine_coolant_temp_c.is_some()
+                    || p.manifold_absolute_pressure_kpa.is_some()
+                    || p.control_module_voltage.is_some()
+                    || p.engine_on_time.is_some()
+                    || p.lambda_cmd.is_some()
+                    || p.atmospheric_pressure.is_some()
+                    || p.intake_air_temperature.is_some()
+                    || p.mass_air_flow.is_some()
+            });
+            let trip_key = format!(
+                "{}|{}|{}",
+                raw.first().map(|p| p.recorded_at.as_str()).unwrap_or(""),
+                raw.last().map(|p| p.recorded_at.as_str()).unwrap_or(""),
+                raw.len()
+            );
+            (downsample_points(raw, 1200), has_obd, trip_key)
+        });
+        if pts.is_empty() {
             return None;
         }
-        let pts = downsample_points(&raw, 1200);
         let labels = time_labels(&pts);
         let times: Vec<String> = pts.iter().map(|p| p.recorded_at.clone()).collect();
 
@@ -1990,35 +2021,7 @@ pub fn TripTelemetryDashboard(
             ));
         }
 
-        let has_obd = raw.iter().any(|p| {
-            coalesce_speed(p).is_some()
-                || coalesce_rpm(p).is_some()
-                || p.fuel_consumption_rate.is_some()
-                || p.engine_load_pct.is_some()
-                || p.absolute_engine_load_pct.is_some()
-                || p.short_term_fuel_trim_pct.is_some()
-                || p.long_term_fuel_trim_pct.is_some()
-                || p.fuel_level_pct.is_some()
-                || p.accelerator_pedal_pct.is_some()
-                || p.ambient_air_temp_c.is_some()
-                || p.odometer_value_km.is_some()
-                || p.engine_coolant_temp_c.is_some()
-                || p.manifold_absolute_pressure_kpa.is_some()
-                || p.control_module_voltage.is_some()
-                || p.engine_on_time.is_some()
-                || p.lambda_cmd.is_some()
-                || p.atmospheric_pressure.is_some()
-                || p.intake_air_temperature.is_some()
-                || p.mass_air_flow.is_some()
-        });
-
         let line_smooth = if want_smooth { LINE_SMOOTH_VISUAL } else { 0.0 };
-        let trip_key = format!(
-            "{}|{}|{}",
-            raw.first().map(|p| p.recorded_at.as_str()).unwrap_or(""),
-            raw.last().map(|p| p.recorded_at.as_str()).unwrap_or(""),
-            raw.len()
-        );
         Some((
             labels,
             times,

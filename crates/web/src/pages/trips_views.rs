@@ -85,12 +85,10 @@ pub fn TripsOverlayMap(
         on_cleanup(move || handle.remove());
     });
 
-    let visible = Memo::new(move |_| geoms.get());
-
     let data = Signal::derive(move || {
         let palette = chart_theme().series;
         let mut car_colors: HashMap<String, String> = HashMap::new();
-        let list = visible.get();
+        let list = geoms.get();
         let features = list
             .iter()
             .map(|t| {
@@ -137,7 +135,7 @@ pub fn TripsOverlayMap(
                             if loading.get() {
                                 t("views.loading_routes").to_string()
                             } else {
-                                let n = visible.get().len();
+                                let n = geoms.with(Vec::len);
                                 let capped = if geoms.get().len() as i64 >= OVERLAY_LIMIT { t("views.newest_suffix") } else { "" };
                                 format!("{}{capped}", tp("common.trips_count", n as i64))
                             }
