@@ -899,25 +899,19 @@ fn save_category_filter(key: &str) {
     let _ = storage.set_item(CATEGORY_STORAGE_KEY, key);
 }
 
+/// Wall-clock `HH:MM:SS` in the browser's timezone, like the trip title
+/// (`pages::trips::pretty_started`); the raw timestamps are UTC.
 fn time_labels(points: &[TripPoint]) -> Vec<String> {
     points
         .iter()
         .map(|p| {
-            // ISO-ish timestamps → show time portion when present
-            let s = p.recorded_at.as_str();
-            if let Some(t) = s.split('T').nth(1) {
-                t.trim_end_matches('Z')
-                    .split('.')
-                    .next()
-                    .unwrap_or(t)
-                    .chars()
-                    .take(8)
-                    .collect()
-            } else if s.len() >= 19 {
-                s[11..19].to_string()
-            } else {
-                s.to_string()
-            }
+            sample_time(&p.recorded_at)
+                .map(|t| {
+                    t.with_timezone(&chrono::Local)
+                        .format("%H:%M:%S")
+                        .to_string()
+                })
+                .unwrap_or_else(|| p.recorded_at.clone())
         })
         .collect()
 }

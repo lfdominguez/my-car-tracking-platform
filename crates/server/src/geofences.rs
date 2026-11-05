@@ -171,13 +171,23 @@ pub async fn evaluate_points(
             .await?;
             if fence.notify {
                 let verb = if now_inside { "arrived at" } else { "left" };
+                // The recipient's clock (their account timezone), as everywhere else
+                // in the app; UTC only if that lookup fails.
+                let at = sqlx::query_scalar::<_, String>(
+                    "SELECT to_char($1 AT TIME ZONE timezone, 'HH24:MI') FROM users WHERE id = $2",
+                )
+                .bind(p.recorded_at)
+                .bind(fence.user_id)
+                .fetch_one(pool)
+                .await
+                .unwrap_or_else(|_| p.recorded_at.format("%H:%M UTC").to_string());
                 notify(
                     pool,
                     fence.user_id,
                     Notification {
                         kind: kinds::ALERT_GEOFENCE,
                         title: format!("{car_name} {verb} {}", fence.name),
-                        body: p.recorded_at.format("%H:%M UTC").to_string(),
+                        body: at,
                         url: Some(format!("/app/trips/{}", p.track_id)),
                         dedup_key: None,
                     },
