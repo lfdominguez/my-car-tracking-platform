@@ -1096,6 +1096,12 @@ label {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Trip-card tiles are narrow: let "14.2 L/100km" wrap onto a second line
+   instead of being cut to "14.2 L/100…". */
+.trip-card-metrics .metric-chip-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 .trip-card-footer {
   display: flex;

@@ -967,6 +967,11 @@ pub struct RouteCorridorSummary {
     pub start_lon: f64,
     pub end_lat: f64,
     pub end_lon: f64,
+    /// The user's place names at the endpoints, when they fall inside one.
+    #[serde(default)]
+    pub start_place: Option<String>,
+    #[serde(default)]
+    pub end_place: Option<String>,
     #[serde(default)]
     pub is_round_trip: bool,
     pub via_lat: Option<f64>,
@@ -1033,6 +1038,10 @@ pub struct RouteCorridorDetail {
     pub start_lon: f64,
     pub end_lat: f64,
     pub end_lon: f64,
+    #[serde(default)]
+    pub start_place: Option<String>,
+    #[serde(default)]
+    pub end_place: Option<String>,
     #[serde(default)]
     pub is_round_trip: bool,
     pub via_lat: Option<f64>,

@@ -311,11 +311,14 @@ pub fn RoutesPage() -> impl IntoView {
                                     .map(|d| fmt_distance(Some(d), &prefs.get()))
                                     .unwrap_or_else(|| "—".into())
                             };
-                            // Coordinates stay in the machine `lat, lon` form in every
-                            // language: a decimal comma would collide with the separator.
-                            let (via, base) = (
+                            // A named place ("Home") when the endpoint is in one of the
+                            // user's places; otherwise coordinates, kept in the machine
+                            // `lat, lon` form in every language (a decimal comma would
+                            // collide with the separator).
+                            let (via, base, end) = (
                                 c.via_lat.zip(c.via_lon).map(|(a, b)| format!("{a:.4}, {b:.4}")),
-                                format!("{:.4}, {:.4}", c.start_lat, c.start_lon),
+                                c.start_place.clone().unwrap_or_else(|| format!("{:.4}, {:.4}", c.start_lat, c.start_lon)),
+                                c.end_place.clone().unwrap_or_else(|| format!("{:.4}, {:.4}", c.end_lat, c.end_lon)),
                             );
                             let od_label = move || if round_trip {
                                 match &via {
@@ -323,10 +326,7 @@ pub fn RoutesPage() -> impl IntoView {
                                     None => tf("routes.round_trip_base", &[("base", &base)]),
                                 }
                             } else {
-                                format!(
-                                    "{:.4}, {:.4} → {:.4}, {:.4}",
-                                    c.start_lat, c.start_lon, c.end_lat, c.end_lon
-                                )
+                                format!("{base} → {end}")
                             };
                             view! {
                                 <A href=format!("/app/routes/{id}")>
@@ -517,10 +517,9 @@ pub fn RouteCorridorPage() -> impl IntoView {
                     t("routes.round_trip_corridor").into()
                 }
             } else {
-                format!(
-                    "{:.4}, {:.4} → {:.4}, {:.4}",
-                    d.start_lat, d.start_lon, d.end_lat, d.end_lon
-                )
+                let start = d.start_place.clone().unwrap_or_else(|| format!("{:.4}, {:.4}", d.start_lat, d.start_lon));
+                let end = d.end_place.clone().unwrap_or_else(|| format!("{:.4}, {:.4}", d.end_lat, d.end_lon));
+                format!("{start} → {end}")
             };
             view! {
                 <div class="card routes-rec">
