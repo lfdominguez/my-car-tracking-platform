@@ -255,7 +255,7 @@ fn ChatView(conversation_id: Option<String>) -> impl IntoView {
         </div>
 
         <Show when=move || error.get().is_some()>
-            <div class="error">{move || error.get().unwrap_or_default()}</div>
+            <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
 
         <Show when=move || !can_chat.get()>
@@ -385,6 +385,7 @@ fn ChatView(conversation_id: Option<String>) -> impl IntoView {
                     <textarea
                         class="chat-input"
                         rows="2"
+                        aria-label=tr!("chat.placeholder")
                         placeholder=tr!("chat.placeholder")
                         prop:value=move || draft.get()
                         disabled=move || !can_chat.get()

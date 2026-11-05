@@ -264,7 +264,7 @@ pub fn SettingsPage() -> impl IntoView {
             <div class="banner ok">{move || message.get().unwrap_or_default()}</div>
         </Show>
         <Show when=move || error.get().is_some()>
-            <div class="banner err">{move || error.get().unwrap_or_default()}</div>
+            <div class="banner err" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
 
         <div class="card settings-card">

@@ -235,13 +235,14 @@ pub fn RoutesPage() -> impl IntoView {
             <div class="banner ok">{move || message.get().unwrap_or_default()}</div>
         </Show>
         <Show when=move || error.get().is_some()>
-            <div class="banner err">{move || error.get().unwrap_or_default()}</div>
+            <div class="banner err" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
 
         <div class="card routes-toolbar">
             <div class="form-row" style="margin:0">
-                <label>{tr!("common.car")}</label>
+                <label for="routes-car">{tr!("common.car")}</label>
                 <select
+                    id="routes-car"
                     prop:value=move || car_id.get()
                     on:change=move |ev| car_id.set(event_target_value(&ev))
                 >
@@ -499,7 +500,7 @@ pub fn RouteCorridorPage() -> impl IntoView {
             </div>
         </div>
         <Show when=move || error.get().is_some()>
-            <div class="banner err">{move || error.get().unwrap_or_default()}</div>
+            <div class="banner err" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
 
         {move || {

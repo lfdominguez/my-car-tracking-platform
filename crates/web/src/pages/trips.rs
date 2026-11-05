@@ -756,7 +756,7 @@ pub fn TripsPage() -> impl IntoView {
             <div class="success" role="status">{move || notice.get().unwrap_or_default()}</div>
         </Show>
         <Show when=move || error.get().is_some()>
-            <div class="error">{move || error.get().unwrap_or_default()}</div>
+            <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
         <Show
             when=move || view_mode.get() == TripsView::List
@@ -1446,7 +1446,7 @@ pub fn TripDetailPage() -> impl IntoView {
             </div>
 
             <Show when=move || error.get().is_some()>
-                <div class="error">{move || error.get().unwrap_or_default()}</div>
+                <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
             </Show>
             <Show when=move || split_result.get().is_some()>
                 <div class="success" role="status">
@@ -1901,7 +1901,7 @@ fn TripMetaEditor(trip: RwSignal<Option<Trip>>, can_edit: Signal<bool>) -> impl 
                             </Show>
                         </div>
                         <Show when=move || err.get().is_some()>
-                            <div class="error">{move || err.get().unwrap_or_default()}</div>
+                            <div class="error" role="alert">{move || err.get().unwrap_or_default()}</div>
                         </Show>
                     </div>
                 </Show>
@@ -2089,7 +2089,7 @@ fn traffic_route_toolbar(
         </Show>
 
         <Show when=move || traffic_err.get().is_some()>
-            <div class="banner err traffic-err-banner">
+            <div class="banner err traffic-err-banner" role="alert">
                 {move || traffic_err.get().unwrap_or_default()}
             </div>
         </Show>
@@ -2496,7 +2496,7 @@ fn TripAiPanel(
                 </div>
 
                 <Show when=move || analysis_err.get().is_some()>
-                    <div class="banner err">
+                    <div class="banner err" role="alert">
                         {move || analysis_err.get().unwrap_or_default()}
                     </div>
                 </Show>
@@ -2510,7 +2510,7 @@ fn TripAiPanel(
                         })
                         .unwrap_or(false)
                 }>
-                    <div class="banner err">
+                    <div class="banner err" role="alert">
                         {move || {
                             analysis
                                 .get()

@@ -160,9 +160,31 @@ pub fn NotificationBell() -> impl IntoView {
 
     let close = Callback::new(move |_: ()| open.set(false));
 
+    // Escape dismisses the panel and hands focus back to the bell that opened it.
+    let bell = NodeRef::<leptos::html::Button>::new();
+    let esc = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape" && open.get_untracked() {
+            open.set(false);
+            if let Some(b) = bell.get_untracked() {
+                let _ = b.focus();
+            }
+        }
+    });
+    on_cleanup(move || esc.remove());
+    // ...and opening it moves focus inside, so keyboard users land in the dialog.
+    let panel = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if open.get()
+            && let Some(p) = panel.get()
+        {
+            let _ = p.focus();
+        }
+    });
+
     view! {
         <div class="notif-bell">
             <button
+                node_ref=bell
                 type="button"
                 class="btn icon-btn notif-bell-btn"
                 aria-haspopup="true"
@@ -191,7 +213,7 @@ pub fn NotificationBell() -> impl IntoView {
             </button>
             <Show when=move || open.get()>
                 <div class="notif-backdrop" aria-hidden="true" on:click=move |_| open.set(false)></div>
-                <div class="notif-panel" role="dialog" aria-label=tr!("notif.title")>
+                <div class="notif-panel" role="dialog" aria-label=tr!("notif.title") tabindex="-1" node_ref=panel>
                     <div class="notif-panel-head">
                         <strong>{tr!("notif.title")}</strong>
                         <button
@@ -308,7 +330,7 @@ pub fn NotificationsPage() -> impl IntoView {
             </div>
         </div>
         <Show when=move || error.get().is_some()>
-            <div class="error">{move || error.get().unwrap_or_default()}</div>
+            <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
         <div class="card">
             <Show
@@ -555,7 +577,7 @@ pub fn PushSettingsCard() -> impl IntoView {
                 <p class="muted" role="status">{move || msg.get().unwrap_or_default()}</p>
             </Show>
             <Show when=move || err.get().is_some()>
-                <div class="error">{move || err.get().unwrap_or_default()}</div>
+                <div class="error" role="alert">{move || err.get().unwrap_or_default()}</div>
             </Show>
         </div>
     }

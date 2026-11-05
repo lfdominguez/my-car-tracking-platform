@@ -3652,12 +3652,21 @@ a:hover .routes-corridor-card {
     max-height: 100dvh;
     z-index: 60;
     transform: translateX(-105%);
-    transition: transform var(--motion-duration-entry) var(--motion-ease-enter);
+    /* Closed drawer: out of the tab order and the accessibility tree, not just
+       off-screen. visibility flips only after the slide-out finishes. */
+    visibility: hidden;
+    transition:
+      transform var(--motion-duration-entry) var(--motion-ease-enter),
+      visibility 0s linear var(--motion-duration-entry);
     padding-top: max(1.25rem, env(safe-area-inset-top));
     padding-bottom: max(1rem, env(safe-area-inset-bottom));
     box-shadow: var(--shadow-4);
   }
-  .app-shell.nav-open .sidebar { transform: translateX(0); }
+  .app-shell.nav-open .sidebar {
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform var(--motion-duration-entry) var(--motion-ease-enter), visibility 0s;
+  }
   /* Drawer contents cascade in behind the panel edge. */
   .app-shell.nav-open .nav > * {
     animation: drawer-item-in var(--motion-duration-medium) var(--motion-ease-enter) both;
@@ -4152,6 +4161,10 @@ a:hover .routes-corridor-card {
 }
 
 .chat-input:focus { outline: none; }
+/* The textarea drops its own outline, so the composer shows where focus is. */
+.chat-composer:focus-within { box-shadow: var(--ring); }
+/* Focus lands on the panel itself when it opens; the panel is its own outline. */
+.notif-panel:focus { outline: none; }
 
 .chat-composer .btn { flex-shrink: 0; }
 
