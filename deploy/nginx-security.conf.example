@@ -30,8 +30,8 @@ server {
     # WAF Pointer:
     # Consider using ModSecurity or AWS WAF for deeper inspection.
 
-    # Client IP: the app (TRUST_FORWARDED_HEADERS=1) reads X-Real-IP, then the
-    # rightmost X-Forwarded-For entry. Both are overwritten with $remote_addr here so
+    # Client IP: the app (TRUST_FORWARDED_HEADERS=1) reads the rightmost
+    # X-Forwarded-For entry, then X-Real-IP. Both are overwritten with $remote_addr here so
     # a client cannot choose its own address. Behind Cloudflare, make $remote_addr
     # the visitor first:
     #   real_ip_header CF-Connecting-IP;
