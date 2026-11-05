@@ -1200,14 +1200,22 @@ pub fn TripDetailPage() -> impl IntoView {
         let alive_fetch = Arc::clone(&alive);
         let id_fetch = id.clone();
         leptos::task::spawn_local(async move {
-            let mut err: Option<String> = None;
+            let mut errs: Vec<String> = Vec::new();
             match get_trip(&id_fetch).await {
                 Ok(t) => {
                     if alive_fetch.load(Ordering::SeqCst) {
                         trip.set(Some(t));
                     }
                 }
-                Err(e) => err = Some(e.to_string()),
+                Err(e) => {
+                    // No trip (deleted, not shared, still private): the rest would
+                    // only pile more failures onto this one.
+                    if alive_fetch.load(Ordering::SeqCst) {
+                        error.set(Some(e.to_string()));
+                        loading.set(false);
+                    }
+                    return;
+                }
             }
             if !alive_fetch.load(Ordering::SeqCst) {
                 return;
@@ -1226,11 +1234,11 @@ pub fn TripDetailPage() -> impl IntoView {
             }
             match p {
                 Ok(p) => points.set(p),
-                Err(e) => err = Some(err.unwrap_or_default() + &format!("; {e}")),
+                Err(e) => errs.push(e.to_string()),
             }
             match g {
                 Ok(g) => geojson.set(Some(g)),
-                Err(e) => err = Some(err.unwrap_or_default() + &format!("; {e}")),
+                Err(e) => errs.push(e.to_string()),
             }
             traffic_frames.set(f.unwrap_or_default());
             match fetch_trip_analysis(&id_fetch).await {
@@ -1248,7 +1256,7 @@ pub fn TripDetailPage() -> impl IntoView {
             if !alive_fetch.load(Ordering::SeqCst) {
                 return;
             }
-            error.set(err.filter(|s| !s.is_empty()));
+            error.set((!errs.is_empty()).then(|| errs.join("; ")));
             loading.set(false);
         });
 
@@ -1340,7 +1348,15 @@ pub fn TripDetailPage() -> impl IntoView {
                                         ],
                                     )
                                 })
-                                .unwrap_or_else(|| i18n::t("trip.loading_analytics").into())
+                                // Once loading ended without a trip the error banner
+                                // explains it; "Loading…" would never go away.
+                                .unwrap_or_else(|| {
+                                    if loading.get() {
+                                        i18n::t("trip.loading_analytics").into()
+                                    } else {
+                                        String::new()
+                                    }
+                                })
                         }}
                     </p>
                 </div>
