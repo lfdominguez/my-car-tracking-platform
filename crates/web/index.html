@@ -73,8 +73,10 @@
   <!-- fonts.css is a plain (non-Trunk-processed) stylesheet like the vendor CSS
        below — its url() references need to survive untouched. -->
   <link rel="stylesheet" href="/fonts.css"/>
+  <!-- The icon font keeps font-display: block (a swap would flash random glyphs),
+       so fetch it in parallel with the CSS instead of after it. -->
+  <link rel="preload" href="/vendor/duotone/Phosphor-Duotone.woff2" as="font" type="font/woff2" crossorigin/>
   <link rel="stylesheet" type="text/css" href="/vendor/phosphor-duotone.css"/>
-  <link rel="stylesheet" type="text/css" href="/vendor/phosphor-regular.css"/>
   <!-- MapLibre (JS + CSS) and ECharts are no longer render-blocking: the map and
        chart components load them from /vendor on first use (same-origin, so CSP
        script-src 'self' still covers them). -->
