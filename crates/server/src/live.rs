@@ -169,6 +169,7 @@ async fn stream_live(
         .collect();
     let pool = state.pool.clone();
     let user_id = user.id;
+    let session_id = user.session_id.clone();
 
     let stream = async_stream::stream! {
         let mut refresh = tokio::time::interval(ACCESS_REFRESH);
@@ -190,6 +191,19 @@ async fn stream_live(
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
                 _ = refresh.tick() => {
+                    // Signed out, "sign out everywhere" or expired: the stream was
+                    // authorized once at connect, so end it rather than keep sending
+                    // positions to a session that no longer exists. (Idle expiry does
+                    // not apply: an open stream is the user being here.)
+                    let live = sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = $1 AND expires_at > NOW())",
+                    )
+                    .bind(&session_id)
+                    .fetch_one(&pool)
+                    .await;
+                    if matches!(live, Ok(false)) {
+                        break;
+                    }
                     match visible_cars(&pool, user_id).await {
                         Ok(cars) => allowed = cars.into_iter().collect(),
                         Err(e) => tracing::warn!(error = %e, "live access refresh failed"),
