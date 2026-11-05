@@ -7,11 +7,14 @@
  * activate-time prune below still evicts hashed assets the live index no longer
  * references. Bump SW_LOGIC_VERSION when changing this file's logic.
  */
-const SW_LOGIC_VERSION = 'v2';
+const SW_LOGIC_VERSION = 'v3';
 const BUILD_ID = '__CTP_BUILD_ID__';
 const CACHE_VERSION = `ctp-shell-${SW_LOGIC_VERSION}-${BUILD_ID}`;
 const SHELL_CACHE = CACHE_VERSION;
 
+// What the app needs to start. MapLibre and ECharts (~1.8 MB) are left out on
+// purpose: pages load them on demand and runtime caching keeps them after first
+// use, instead of every first visit downloading them alongside the wasm.
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -22,13 +25,21 @@ const PRECACHE_URLS = [
   '/icons/icon-512.png',
   '/icons/icon-192-maskable.png',
   '/icons/icon-512-maskable.png',
-  '/vendor/maplibre-gl.css',
-  '/vendor/maplibre-gl.js',
-  '/vendor/echarts.min.js',
   '/vendor/phosphor-duotone.css',
-  '/vendor/phosphor-regular.css',
   '/qrcode.min.js',
 ];
+
+/**
+ * The hashed bundle of the current build, as named by index.html: web-*.js,
+ * _bg.wasm, style/tokens CSS and the wasm-bindgen snippet modulepreloads.
+ * On a first visit these load before the worker controls the page, so without
+ * this the installed app could not start offline.
+ */
+async function currentBundle() {
+  const html = await (await fetch('/', { cache: 'no-store' })).text();
+  const paths = [...html.matchAll(/(?:href|src)="(\/[^"]+)"/g)].map((m) => m[1]);
+  return [...new Set(paths.filter(isHashedAsset))];
+}
 
 self.addEventListener('install', (event) => {
   // Precache shell assets. First install activates immediately; later updates
@@ -37,7 +48,11 @@ self.addEventListener('install', (event) => {
     caches
       .open(SHELL_CACHE)
       .then((cache) =>
-        cache.addAll(PRECACHE_URLS.map((u) => new Request(u, { cache: 'reload' }))).catch(() => {})
+        cache
+          .addAll(PRECACHE_URLS.map((u) => new Request(u, { cache: 'reload' })))
+          .then(() => currentBundle())
+          .then((bundle) => cache.addAll(bundle))
+          .catch(() => {})
       )
       .then(() => {
         if (!self.registration.active) {
@@ -160,7 +175,10 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          if (response.ok) {
+          // Only the SPA document may become the offline shell, not any 200
+          // (a JSON or plain-text page opened directly would replace it).
+          const isHtml = (response.headers.get('content-type') || '').startsWith('text/html');
+          if (response.ok && isHtml) {
             caches.open(SHELL_CACHE).then((cache) => {
               // Cache the document as navigation fallback key "/"
               cache.put('/', copy).catch(() => {});
