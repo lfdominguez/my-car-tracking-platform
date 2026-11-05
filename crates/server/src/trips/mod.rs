@@ -20,7 +20,7 @@ use crate::audit::{self, AuditEvent, actions};
 use crate::auth::AuthUser;
 use crate::crypto::KeyRing;
 use crate::error::{AppError, AppResult};
-use crate::shares::access::{can_edit_car, can_read_car, require_owner};
+use crate::shares::access::{can_edit_car, can_read_trip, require_owner};
 use crate::state::AppState;
 use crate::units::{
     UnitSystem, convert_distance_m, convert_fuel_l, convert_fuel_rate_lph, convert_odometer_km,
@@ -692,6 +692,9 @@ async fn list_trips(
                 t.car_id IN (SELECT id FROM cars WHERE owner_user_id = $1)
                 OR t.car_id IN (SELECT car_id FROM car_shares WHERE user_id = $1)
             )
+            -- A trip still recording is the car's live position: see can_read_trip.
+            AND (t.finished OR t.car_id IN (
+                SELECT id FROM cars WHERE owner_user_id = $1 OR share_live_position))
             AND ($2::uuid IS NULL OR t.car_id = $2)
             AND ($3::timestamptz IS NULL OR t.started_at >= $3)
             AND ($4::timestamptz IS NULL OR t.started_at <= $4)
@@ -773,12 +776,7 @@ async fn get_trip(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<TripDetailResponse>> {
-    let car_id = sqlx::query_scalar::<_, Uuid>("SELECT car_id FROM tracks WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    can_read_car(&state.pool, user.id, car_id).await?;
+    can_read_trip(&state.pool, user.id, id).await?;
 
     let sql = format!(
         r#"
@@ -960,12 +958,7 @@ async fn trip_traffic_frames(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<Vec<TrafficFrameDto>>> {
-    let car_id = sqlx::query_scalar::<_, Uuid>("SELECT car_id FROM tracks WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    can_read_car(&state.pool, user.id, car_id).await?;
+    can_read_trip(&state.pool, user.id, id).await?;
 
     let rows = sqlx::query_as::<
         _,
@@ -1073,6 +1066,7 @@ async fn trip_geometries(
         WHERE (line.n >= 2 OR t.archived_route IS NOT NULL)
           AND (c.owner_user_id = $1
                OR EXISTS (SELECT 1 FROM car_shares cs WHERE cs.car_id = c.id AND cs.user_id = $1))
+          AND (t.finished OR c.owner_user_id = $1 OR c.share_live_position)
           AND ($2::uuid IS NULL OR t.car_id = $2)
           AND ($3::timestamptz IS NULL OR t.started_at >= $3)
           AND ($4::timestamptz IS NULL OR t.started_at <= $4)
@@ -1100,12 +1094,7 @@ async fn trip_points(
     Path(id): Path<Uuid>,
     Query(q): Query<TripPointsQuery>,
 ) -> AppResult<Json<Vec<TripPoint>>> {
-    let car_id = sqlx::query_scalar::<_, Uuid>("SELECT car_id FROM tracks WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    can_read_car(&state.pool, user.id, car_id).await?;
+    can_read_trip(&state.pool, user.id, id).await?;
 
     // Sanitized before thinning, so a spike cannot be picked as a bucket's maximum.
     let mut rows = load_trip_points(&state.pool, id, q.from, q.to).await?;
@@ -1250,12 +1239,7 @@ async fn trip_map(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> AppResult<Json<serde_json::Value>> {
-    let car_id = sqlx::query_scalar::<_, Uuid>("SELECT car_id FROM tracks WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    can_read_car(&state.pool, user.id, car_id).await?;
+    can_read_trip(&state.pool, user.id, id).await?;
 
     let coords = sqlx::query_as::<_, (f64, f64)>(
         r#"

@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{TripPoint, load_trip_points};
 use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
-use crate::shares::access::can_read_car;
+use crate::shares::access::can_read_trip;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -57,20 +57,19 @@ pub async fn export_trip(
     Path(id): Path<Uuid>,
     Query(q): Query<ExportQuery>,
 ) -> AppResult<Response> {
-    let (car_id, car_name, started_at) =
-        sqlx::query_as::<_, (Uuid, String, chrono::DateTime<chrono::Utc>)>(
-            r#"
-            SELECT t.car_id, c.name, t.started_at
+    can_read_trip(&state.pool, user.id, id).await?;
+    let (car_name, started_at) = sqlx::query_as::<_, (String, chrono::DateTime<chrono::Utc>)>(
+        r#"
+            SELECT c.name, t.started_at
             FROM tracks t
             JOIN cars c ON c.id = t.car_id
             WHERE t.id = $1
             "#,
-        )
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    can_read_car(&state.pool, user.id, car_id).await?;
+    )
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
 
     let points = load_trip_points(&state.pool, id, None, None).await?;
     let name = format!("{car_name} {}", started_at.format("%Y-%m-%d %H:%M UTC"));

@@ -64,6 +64,29 @@ pub async fn can_read_car(pool: &PgPool, user_id: Uuid, car_id: Uuid) -> AppResu
     }
 }
 
+/// The car of `track_id` and the caller's access, if they may read that trip. A trip
+/// still recording is the car's live position, so people the car is shared with see
+/// it only while the owner shares live position (same rule as the live map).
+pub async fn can_read_trip(
+    pool: &PgPool,
+    user_id: Uuid,
+    track_id: Uuid,
+) -> AppResult<(Uuid, CarAccess)> {
+    let (car_id, finished, live_shared) = sqlx::query_as::<_, (Uuid, bool, bool)>(
+        "SELECT t.car_id, t.finished, c.share_live_position
+         FROM tracks t JOIN cars c ON c.id = t.car_id WHERE t.id = $1",
+    )
+    .bind(track_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let access = can_read_car(pool, user_id, car_id).await?;
+    if access != CarAccess::Owner && !finished && !live_shared {
+        return Err(AppError::NotFound);
+    }
+    Ok((car_id, access))
+}
+
 pub async fn can_edit_car(pool: &PgPool, user_id: Uuid, car_id: Uuid) -> AppResult<CarAccess> {
     match resolve_access(pool, user_id, car_id).await? {
         Some(a) if a.can_edit() => Ok(a),

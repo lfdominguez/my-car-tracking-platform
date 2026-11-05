@@ -15,8 +15,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::auth::AuthUser;
-use crate::error::{AppError, AppResult};
-use crate::shares::access::can_read_car;
+use crate::error::AppResult;
+use crate::shares::access::{can_read_car, can_read_trip};
 use crate::state::AppState;
 use crate::trips::TripPoint;
 use shared::telemetry_sanitize::{SpeedRpmPoint, despike_speed_rpm};
@@ -29,13 +29,7 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn readable_trip(state: &AppState, user: &AuthUser, id: Uuid) -> AppResult<Uuid> {
-    let car_id: Uuid = sqlx::query_scalar("SELECT car_id FROM tracks WHERE id = $1")
-        .bind(id)
-        .fetch_optional(&state.pool)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    can_read_car(&state.pool, user.id, car_id).await?;
-    Ok(car_id)
+    Ok(can_read_trip(&state.pool, user.id, id).await?.0)
 }
 
 // --- speeding ---------------------------------------------------------------
