@@ -37,6 +37,7 @@ pub mod web;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware as axum_mw;
+use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
 use crate::middleware::{
@@ -96,6 +97,10 @@ pub fn build_router(state: AppState, _upload_dir: std::path::PathBuf) -> Router 
         .merge(route_opt::router())
         .merge(web::spa_router())
         .layer(DefaultBodyLimit::max(DEFAULT_BODY_LIMIT))
+        // gzip for API JSON (trip points are ~0.7 KB per sample raw). Skips SSE
+        // (live map, chat, MCP streams), images, tiny bodies and responses that are
+        // already encoded, such as the precompressed SPA assets.
+        .layer(CompressionLayer::new())
         .layer(axum_mw::from_fn_with_state(state.clone(), csrf_middleware))
         .layer(axum_mw::from_fn_with_state(
             state.clone(),

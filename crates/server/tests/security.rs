@@ -278,6 +278,32 @@ async fn open_trips_stay_hidden_from_members_while_live_sharing_is_off() {
 }
 
 #[tokio::test]
+async fn api_json_is_gzipped_but_event_streams_are_not() {
+    let Some(base) = start_server().await else {
+        eprintln!("skipping: DATABASE_URL not set or DB unavailable");
+        return;
+    };
+    let owner = login(&base).await;
+    create_car(&base, &owner).await;
+    let encoding = |path: &str| {
+        let req = owner
+            .client
+            .get(format!("{base}{path}"))
+            .header(reqwest::header::ACCEPT_ENCODING, "gzip");
+        async move {
+            // Headers only: the event stream never ends.
+            let resp = req.send().await.unwrap();
+            assert!(resp.status().is_success(), "{}", resp.status());
+            resp.headers()
+                .get(reqwest::header::CONTENT_ENCODING)
+                .map(|v| v.to_str().unwrap().to_string())
+        }
+    };
+    assert_eq!(encoding("/api/cars").await.as_deref(), Some("gzip"));
+    assert_eq!(encoding("/api/cars/live/stream").await, None);
+}
+
+#[tokio::test]
 async fn same_site_post_with_the_session_cookie_is_rejected() {
     let Some(base) = start_server().await else {
         eprintln!("skipping: DATABASE_URL not set or DB unavailable");

@@ -39,7 +39,11 @@ async fn spa_fallback(dist: PathBuf, index: PathBuf, req: Request<Body>) -> Resp
     // Use fallback (not not_found_service): missing paths must still serve
     // index.html with HTTP 200 so client routes (/app/trips, /app/trips/:id)
     // load the SPA. not_found_service forces 404 and breaks deep links / CF.
-    let svc = ServeDir::new(&dist).fallback(ServeFile::new(&index));
+    // `*.gz` siblings come from the Trunk post_build hook; absent ones fall back to
+    // the plain file (and the router's CompressionLayer).
+    let svc = ServeDir::new(&dist)
+        .precompressed_gzip()
+        .fallback(ServeFile::new(&index).precompressed_gzip());
     match svc.oneshot(req).await {
         Ok(res) => {
             let mut res = res.map(Body::new);
