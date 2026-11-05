@@ -194,7 +194,7 @@ pub fn McpTokensCard() -> impl IntoView {
                 {tr!("mcp.create")}
             </button>
             <Show when=move || error.get().is_some()>
-                <div class="error">{move || error.get().unwrap_or_default()}</div>
+                <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
             </Show>
 
             <Show when=move || !tokens.get().is_empty()>

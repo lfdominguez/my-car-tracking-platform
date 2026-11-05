@@ -51,7 +51,7 @@ pub fn CarsPage() -> impl IntoView {
         </div>
 
         <Show when=move || error.get().is_some()>
-            <div class="error">{move || error.get().unwrap_or_default()}</div>
+            <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
 
         <div class="grid two">
@@ -179,11 +179,11 @@ pub fn CarsPage() -> impl IntoView {
                 </h2>
                 <div class="form-row">
                     <label>{tr!("common.name")}</label>
-                    <input prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
+                    <input aria-label=tr!("common.name") prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/>
                 </div>
                 <div class="form-row">
                     <label>{tr!("cars.make_model")}</label>
-                    <input prop:value=move || make_model.get() on:input=move |ev| make_model.set(event_target_value(&ev))/>
+                    <input aria-label=tr!("cars.make_model") prop:value=move || make_model.get() on:input=move |ev| make_model.set(event_target_value(&ev))/>
                 </div>
                 <button class="btn primary" on:click=move |_| {
                     let n = name.get();
@@ -301,7 +301,7 @@ pub fn CarDetailPage() -> impl IntoView {
         </div>
 
         <Show when=move || error.get().is_some()>
-            <div class="error">{move || error.get().unwrap_or_default()}</div>
+            <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
 
         // Nothing below until the car loaded: a 404/403 used to leave an empty,
@@ -381,11 +381,11 @@ pub fn CarDetailPage() -> impl IntoView {
                 </div>
 
                 <div class="form-row"><label>{tr!("common.name")}</label>
-                    <input prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/></div>
+                    <input aria-label=tr!("common.name") prop:value=move || name.get() on:input=move |ev| name.set(event_target_value(&ev))/></div>
                 <div class="form-row"><label>{tr!("cars.make_model")}</label>
-                    <input prop:value=move || make_model.get() on:input=move |ev| make_model.set(event_target_value(&ev))/></div>
+                    <input aria-label=tr!("cars.make_model") prop:value=move || make_model.get() on:input=move |ev| make_model.set(event_target_value(&ev))/></div>
                 <div class="form-row"><label>{tr!("cars.powertrain")}</label>
-                    <select prop:value=move || fuel_class.get() on:change=move |ev| fuel_class.set(event_target_value(&ev))>
+                    <select aria-label=tr!("cars.powertrain") prop:value=move || fuel_class.get() on:change=move |ev| fuel_class.set(event_target_value(&ev))>
                         <option value="GASOLINE">{tr!("fuel.gasoline")}</option>
                         <option value="DIESEL">{tr!("fuel.diesel")}</option>
                         <option value="HYBRID">{tr!("fuel.hybrid")}</option>
@@ -393,7 +393,7 @@ pub fn CarDetailPage() -> impl IntoView {
                     </select>
                 </div>
                 <div class="form-row"><label>{tr!("cars.fuel_grade")}</label>
-                    <select prop:value=move || fuel_type.get() on:change=move |ev| fuel_type.set(event_target_value(&ev))>
+                    <select aria-label=tr!("cars.fuel_grade") prop:value=move || fuel_type.get() on:change=move |ev| fuel_type.set(event_target_value(&ev))>
                         <option value="E0">"E0"</option>
                         <option value="E10">"E10"</option>
                         <option value="E27">"E27"</option>
@@ -403,16 +403,16 @@ pub fn CarDetailPage() -> impl IntoView {
                     </select>
                 </div>
                 <div class="form-row"><label>{tr!("cars.battery_kwh")}</label>
-                    <input prop:value=move || battery_kwh.get() on:input=move |ev| battery_kwh.set(event_target_value(&ev)) placeholder=tr!("cars.optional")/>
+                    <input aria-label=tr!("cars.battery_kwh") prop:value=move || battery_kwh.get() on:input=move |ev| battery_kwh.set(event_target_value(&ev)) placeholder=tr!("cars.optional")/>
                 </div>
                 <div class="form-row"><label>{tr!("cars.stoich")}</label>
-                    <input prop:value=move || stoich.get() on:input=move |ev| stoich.set(event_target_value(&ev))/></div>
+                    <input aria-label=tr!("cars.stoich") prop:value=move || stoich.get() on:input=move |ev| stoich.set(event_target_value(&ev))/></div>
                 <div class="form-row"><label>{tr!("cars.density")}</label>
-                    <input prop:value=move || density.get() on:input=move |ev| density.set(event_target_value(&ev))/></div>
+                    <input aria-label=tr!("cars.density") prop:value=move || density.get() on:input=move |ev| density.set(event_target_value(&ev))/></div>
                 <div class="form-row"><label>{tr!("cars.displacement")}</label>
-                    <input prop:value=move || displacement.get() on:input=move |ev| displacement.set(event_target_value(&ev))/></div>
+                    <input aria-label=tr!("cars.displacement") prop:value=move || displacement.get() on:input=move |ev| displacement.set(event_target_value(&ev))/></div>
                 <div class="form-row"><label>{tr!("cars.ve")}</label>
-                    <input prop:value=move || ve.get() on:input=move |ev| ve.set(event_target_value(&ev))/></div>
+                    <input aria-label=tr!("cars.ve") prop:value=move || ve.get() on:input=move |ev| ve.set(event_target_value(&ev))/></div>
                 <button class="btn primary" on:click=move |_| {
                     let id = params.with(|p| p.get("id").unwrap_or_default());
                     let batt = battery_kwh.get().parse::<f64>().ok().filter(|v| *v > 0.0);

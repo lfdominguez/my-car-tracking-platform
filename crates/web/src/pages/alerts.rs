@@ -121,7 +121,7 @@ pub fn AlertsSection(#[prop(into)] car_id: Signal<String>) -> impl IntoView {
                 <span class="muted">{tr!("alerts.lead")}</span>
             </div>
             <Show when=move || error.get().is_some()>
-                <div class="error">{move || error.get().unwrap_or_default()}</div>
+                <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
             </Show>
             <ul class="alert-rules">
                 {KINDS

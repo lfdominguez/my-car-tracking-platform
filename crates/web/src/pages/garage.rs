@@ -243,7 +243,7 @@ pub fn GarageSection(
                 </div>
             </div>
             <Show when=move || error.get().is_some()>
-                <div class="error">{move || error.get().unwrap_or_default()}</div>
+                <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
             </Show>
             <Show when=move || loading.get() && data.with(|d| d.items.is_empty() && d.fuel.is_empty())>
                 <div class="empty-state compact">

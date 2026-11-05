@@ -41,6 +41,12 @@ pub fn AppLayout() -> impl IntoView {
             window_event_listener_untyped("offline", move |_| offline.set(true)),
             window_event_listener_untyped("online", move |_| offline.set(false)),
             window_event_listener_untyped("ctp-sw-update", move |_| update_available.set(true)),
+            // Escape closes the mobile drawer, like any other dismissable panel.
+            window_event_listener(leptos::ev::keydown, move |ev| {
+                if ev.key() == "Escape" && nav_open.get_untracked() {
+                    nav_open.set(false);
+                }
+            }),
         ];
         on_cleanup(move || {
             for handle in handles {
@@ -271,7 +277,7 @@ pub fn AppLayout() -> impl IntoView {
                     </div>
                 </Show>
                 <Show when=move || error.get().is_some()>
-                    <div class="error">{move || error.get().unwrap_or_default()}</div>
+                    <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
                 </Show>
                 <div class="page-view">
                     <Outlet/>

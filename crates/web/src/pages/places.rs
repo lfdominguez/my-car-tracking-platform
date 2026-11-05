@@ -286,7 +286,7 @@ pub fn PlacesPage() -> impl IntoView {
             </div>
         </div>
         <Show when=move || error.get().is_some()>
-            <div class="error">{move || error.get().unwrap_or_default()}</div>
+            <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
         </Show>
         <Show when=move || notice.get().is_some()>
             <div class="success" role="status">{move || notice.get().unwrap_or_default()}</div>

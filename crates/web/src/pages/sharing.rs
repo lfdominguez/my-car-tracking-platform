@@ -449,7 +449,7 @@ pub fn PendingInvites(#[prop(optional)] compact: bool) -> impl IntoView {
                     </h2>
                     {list}
                     <Show when=move || error.get().is_some()>
-                        <div class="error">{move || error.get().unwrap_or_default()}</div>
+                        <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
                     </Show>
                 </section>
             </Show>
@@ -473,7 +473,7 @@ pub fn PendingInvites(#[prop(optional)] compact: bool) -> impl IntoView {
                     {list}
                 </Show>
                 <Show when=move || error.get().is_some()>
-                    <div class="error">{move || error.get().unwrap_or_default()}</div>
+                    <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
                 </Show>
             </div>
         }

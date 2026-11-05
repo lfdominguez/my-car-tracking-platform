@@ -164,7 +164,7 @@ pub fn TripsOverlayMap(
                 </div>
             </div>
             <Show when=move || error.get().is_some()>
-                <div class="error">{move || error.get().unwrap_or_default()}</div>
+                <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
             </Show>
             <LinesMap id=OVERLAY_MAP_ID data=data />
             <p class="muted map-legend-note">
@@ -307,7 +307,7 @@ pub fn TripsCalendar(
                 </span>
             </div>
             <Show when=move || error.get().is_some()>
-                <div class="error">{move || error.get().unwrap_or_default()}</div>
+                <div class="error" role="alert">{move || error.get().unwrap_or_default()}</div>
             </Show>
             <div class="cal-scroll">
                 <div class="cal-grid" role="grid" aria-label=tr!("views.grid_label")>
