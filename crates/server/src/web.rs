@@ -47,13 +47,21 @@ async fn spa_fallback(dist: PathBuf, index: PathBuf, req: Request<Body>) -> Resp
     match svc.oneshot(req).await {
         Ok(res) => {
             let mut res = res.map(Body::new);
-            // Avoid caching the SPA shell so deploys + deep links stay fresh.
-            if path == "/" || !path.contains('.') {
-                res.headers_mut().insert(
-                    header::CACHE_CONTROL,
-                    header::HeaderValue::from_static("no-cache"),
-                );
-            }
+            // A missing asset (say an old hashed bundle after a deploy) falls back to
+            // index.html: never let that be cached as if it were the asset.
+            let is_html = res
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
+            let policy = if is_html {
+                "no-cache"
+            } else {
+                cache_policy(&path)
+            };
+            res.headers_mut().insert(
+                header::CACHE_CONTROL,
+                header::HeaderValue::from_static(policy),
+            );
             res
         }
         Err(_) => {
@@ -64,6 +72,61 @@ async fn spa_fallback(dist: PathBuf, index: PathBuf, req: Request<Body>) -> Resp
                 PLACEHOLDER_HTML,
             )
                 .into_response()
+        }
+    }
+}
+
+/// `Cache-Control` for a static file that exists. Trunk names its outputs with a
+/// content hash (`web-<hash>_bg.wasm`, `style-<hash>.css`, `snippets/web-<hash>/…`),
+/// so those never change under the same URL. The service worker and manifest must
+/// be revalidated so updates are picked up; other files (vendor libraries, icons,
+/// fonts) are unhashed but rarely change.
+fn cache_policy(path: &str) -> &'static str {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if path == "/" || !name.contains('.') || name == "sw.js" || name.ends_with(".webmanifest") {
+        return "no-cache";
+    }
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches("_bg");
+    let hashed = path.starts_with("/snippets/")
+        || stem.rsplit_once('-').is_some_and(|(_, h)| {
+            (15..=16).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
+        });
+    if hashed {
+        "public, max-age=31536000, immutable"
+    } else {
+        "public, max-age=86400"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cache_policy;
+
+    #[test]
+    fn hashed_bundles_are_immutable_and_the_shell_is_revalidated() {
+        let immutable = "public, max-age=31536000, immutable";
+        for p in [
+            "/web-115e82113aa8ed0d_bg.wasm",
+            "/web-115e82113aa8ed0d.js",
+            "/style-55fbc87e467f7620.css",
+            "/tokens-bb9f095336dee15.css",
+            "/snippets/web-67aca56aae793faf/inline0.js",
+        ] {
+            assert_eq!(cache_policy(p), immutable, "{p}");
+        }
+        for p in ["/", "/app/trips", "/sw.js", "/manifest.webmanifest"] {
+            assert_eq!(cache_policy(p), "no-cache", "{p}");
+        }
+        for p in [
+            "/vendor/echarts.min.js",
+            "/icons/icon-192.png",
+            "/pwa-register.js",
+        ] {
+            assert_eq!(cache_policy(p), "public, max-age=86400", "{p}");
         }
     }
 }
