@@ -18,6 +18,8 @@ use crate::pages::sharing::SharingCard;
 #[component]
 pub fn CarsPage() -> impl IntoView {
     let cars = RwSignal::new(Vec::<Car>::new());
+    // Empty `cars` means "none yet" only once a list actually arrived.
+    let loaded = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     let name = RwSignal::new(String::new());
     let make_model = RwSignal::new(String::new());
@@ -29,6 +31,7 @@ pub fn CarsPage() -> impl IntoView {
             match list_cars().await {
                 Ok(c) => {
                     cars.set(c);
+                    loaded.set(true);
                     error.set(None);
                 }
                 Err(e) => error.set(Some(e.to_string())),
@@ -59,12 +62,12 @@ pub fn CarsPage() -> impl IntoView {
                 </h2>
                 <Show
                     when=move || !cars.get().is_empty()
-                    fallback=move || view! {
+                    fallback=move || loaded.get().then(|| view! {
                         <div class="empty-state">
                             <Icon name="car" size=IconSize::Xl color=IconColor::Accent />
                             <div>{tr!("cars.no_cars")}</div>
                         </div>
-                    }
+                    })
                 >
                     <div class="table-scroll">
                     <table class="table">
@@ -266,7 +269,11 @@ pub fn CarDetailPage() -> impl IntoView {
                         ve.set(c.ve.to_string());
                         car.set(Some(c));
                     }
-                    Err(e) => error.set(Some(e.to_string())),
+                    Err(e) => {
+                        // Stop here: a devices error would overwrite this one.
+                        error.set(Some(e.to_string()));
+                        return;
+                    }
                 }
                 match list_devices(&id2).await {
                     Ok(d) => devices.set(d),
@@ -297,7 +304,9 @@ pub fn CarDetailPage() -> impl IntoView {
             <div class="error">{move || error.get().unwrap_or_default()}</div>
         </Show>
 
-
+        // Nothing below until the car loaded: a 404/403 used to leave an empty,
+        // savable form and every section firing its own failing request.
+        <Show when=move || car.with(|c| c.is_some())>
         <div class="grid two">
             <div class="card stack">
                 <h2 class="section-title">
@@ -649,5 +658,6 @@ pub fn CarDetailPage() -> impl IntoView {
                 car.with(|c| c.as_ref().is_some_and(|c| c.fuel_class.eq_ignore_ascii_case("FULL_ELECTRIC")))
             })
         />
+        </Show>
     }
 }

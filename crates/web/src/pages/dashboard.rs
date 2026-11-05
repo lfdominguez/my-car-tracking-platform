@@ -42,6 +42,8 @@ pub fn DashboardPage() -> impl IntoView {
         fetch_gen.update_value(|g| *g += 1);
         let this_gen = fetch_gen.get_value();
         let current = move || fetch_gen.try_get_value() == Some(this_gen);
+        // A failure for the previous car must not stick to the next one.
+        error.set(None);
         leptos::task::spawn_local(async move {
             let s = get_dashboard(car.as_deref()).await;
             if !current() {
@@ -136,7 +138,9 @@ pub fn DashboardPage() -> impl IntoView {
             >
                 <Show
                     when=move || summary.get().map(|s| !s.cars.is_empty()).unwrap_or(false)
-                    fallback=move || view! {
+                    // "Add a car" only when the summary loaded and really is empty;
+                    // after a failed load the error banner above says what happened.
+                    fallback=move || summary.with(|s| s.is_some()).then(|| view! {
                         <div class="card empty-state">
                             <Icon name="car" size=IconSize::Xl color=IconColor::Device />
                             <div>{tr!("dash.no_cars")}</div>
@@ -144,7 +148,7 @@ pub fn DashboardPage() -> impl IntoView {
                             // (nested interactive content, two tab stops).
                             <A href="/app/cars"><span class="btn primary">{tr!("dash.manage_cars")}</span></A>
                         </div>
-                    }
+                    })
                 >
                     <div class="dash-car-grid">
                         <For
