@@ -24,6 +24,40 @@ async fn device_token(base: &str, owner: &User, car_id: &str) -> String {
 }
 
 #[tokio::test]
+async fn the_live_stream_ends_after_sign_out() {
+    let Some(base) = start_server().await else {
+        eprintln!("skipping: DATABASE_URL not set or DB unavailable");
+        return;
+    };
+    let owner = login(&base).await;
+    create_car(&base, &owner).await;
+    let sse = owner
+        .client
+        .get(format!("{base}/api/cars/live/stream"))
+        .send()
+        .await
+        .unwrap();
+    assert!(sse.status().is_success());
+    let mut events = sse.bytes_stream();
+
+    let resp = owner
+        .client
+        .post(format!("{base}/auth/logout"))
+        .send()
+        .await
+        .unwrap();
+    assert!(resp.status().is_success());
+
+    // The stream re-checks the session on its 60 s access refresh; keep-alive
+    // comments may arrive meanwhile, but the body must end, not run forever.
+    let ended = tokio::time::timeout(Duration::from_secs(75), async {
+        while events.next().await.is_some() {}
+    })
+    .await;
+    assert!(ended.is_ok(), "the stream outlived the session");
+}
+
+#[tokio::test]
 async fn positions_are_listed_and_streamed_only_to_allowed_users() {
     let Some(base) = start_server().await else {
         eprintln!("skipping: DATABASE_URL not set or DB unavailable");
