@@ -1048,32 +1048,43 @@ async fn trip_geometries(
     Query(q): Query<GeometriesQuery>,
 ) -> AppResult<Json<Vec<TripGeometry>>> {
     let limit = q.limit.unwrap_or(200).clamp(1, 1000);
+    // Page the trips first, then build lines for that page only. Filtering on the
+    // lateral's COUNT made Postgres aggregate every candidate trip's points before
+    // ORDER BY ... LIMIT; the page filter only probes for two fixes instead.
     let rows = sqlx::query_as::<_, TripGeometry>(
         r#"
-        SELECT t.id, t.car_id, t.started_at,
+        WITH page AS (
+            SELECT t.id, t.car_id, t.started_at, t.archived_route
+            FROM tracks t
+            JOIN cars c ON c.id = t.car_id
+            WHERE (c.owner_user_id = $1
+                   OR EXISTS (SELECT 1 FROM car_shares cs WHERE cs.car_id = c.id AND cs.user_id = $1))
+              AND (t.finished OR c.owner_user_id = $1 OR c.share_live_position)
+              AND ($2::uuid IS NULL OR t.car_id = $2)
+              AND ($3::timestamptz IS NULL OR t.started_at >= $3)
+              AND ($4::timestamptz IS NULL OR t.started_at <= $4)
+              AND ($6::text IS NULL OR t.purpose = $6)
+              AND ($7::text IS NULL OR $7 = ANY(t.tags))
+              AND (t.archived_route IS NOT NULL
+                   OR (SELECT COUNT(*) FROM (
+                         SELECT 1 FROM track_points tp
+                         WHERE tp.track_id = t.id AND tp.gps IS NOT NULL LIMIT 2) two) = 2)
+            ORDER BY t.started_at DESC
+            LIMIT $5
+        )
+        SELECT p.id, p.car_id, p.started_at,
                CASE WHEN line.n >= 2
                     THEN ST_AsGeoJSON(ST_Simplify(line.geom, 0.0001), 6)::jsonb
-                    ELSE t.archived_route
+                    ELSE p.archived_route
                END AS geometry
-        FROM tracks t
-        JOIN cars c ON c.id = t.car_id
+        FROM page p
         CROSS JOIN LATERAL (
             SELECT ST_MakeLine(tp.gps::geometry ORDER BY tp.recorded_at) AS geom,
                    COUNT(tp.gps) AS n
             FROM track_points tp
-            WHERE tp.track_id = t.id AND tp.gps IS NOT NULL
+            WHERE tp.track_id = p.id AND tp.gps IS NOT NULL
         ) line
-        WHERE (line.n >= 2 OR t.archived_route IS NOT NULL)
-          AND (c.owner_user_id = $1
-               OR EXISTS (SELECT 1 FROM car_shares cs WHERE cs.car_id = c.id AND cs.user_id = $1))
-          AND (t.finished OR c.owner_user_id = $1 OR c.share_live_position)
-          AND ($2::uuid IS NULL OR t.car_id = $2)
-          AND ($3::timestamptz IS NULL OR t.started_at >= $3)
-          AND ($4::timestamptz IS NULL OR t.started_at <= $4)
-          AND ($6::text IS NULL OR t.purpose = $6)
-          AND ($7::text IS NULL OR $7 = ANY(t.tags))
-        ORDER BY t.started_at DESC
-        LIMIT $5
+        ORDER BY p.started_at DESC
         "#,
     )
     .bind(user.id)
