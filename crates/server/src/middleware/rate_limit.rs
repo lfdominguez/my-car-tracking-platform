@@ -71,7 +71,7 @@ impl<C: Clock + Clone> RateLimited<C> {
         } else {
             return Ok(());
         };
-        match limiter.check_key(&ip) {
+        match limiter.check_key(&rate_key(ip)) {
             Ok(()) => Ok(()),
             Err(not_until) => {
                 let wait = not_until.wait_time_from(limiter.clock().now());
@@ -87,6 +87,19 @@ impl<C: Clock + Clone> RateLimited<C> {
             limiter.retain_recent();
             limiter.shrink_to_fit();
         }
+    }
+}
+
+/// The bucket an address counts against. An IPv6 client usually holds a whole /64
+/// and could rotate through it for a fresh budget per request, so v6 is keyed by its
+/// /64; IPv4-mapped v6 addresses count as the IPv4 address they are.
+fn rate_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6((u128::from(v6) & !0xffff_ffff_ffff_ffff).into()),
+        },
+        v4 => v4,
     }
 }
 
@@ -119,19 +132,21 @@ pub fn client_ip(
     connect: Option<SocketAddr>,
     trust_forwarded: bool,
 ) -> IpAddr {
-    // Only values the trusted proxy wrote count. `X-Real-IP` is set (overwritten)
-    // by the proxy. Failing that, the *rightmost* `X-Forwarded-For` entry is the one
-    // the proxy appended; everything to its left came from the client, so trusting
-    // the leftmost entry would let any caller pick its own rate-limit key.
+    // Only values the trusted proxy wrote count. The *rightmost* `X-Forwarded-For`
+    // entry is the one the proxy appended (nginx, Caddy, Traefik and Cloudflare all
+    // append or overwrite it); everything to its left came from the client, so the
+    // leftmost entry would let any caller pick its own rate-limit key. `X-Real-IP`
+    // only counts when there is no XFF at all: proxies that do not set it (Caddy,
+    // cloudflared) pass a client-supplied one straight through.
     if trust_forwarded {
-        if let Some(real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
-            && let Ok(ip) = real.trim().parse::<IpAddr>()
-        {
-            return ip;
-        }
         if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
             && let Some(last) = xff.rsplit(',').next()
             && let Ok(ip) = last.trim().parse::<IpAddr>()
+        {
+            return ip;
+        }
+        if let Some(real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
+            && let Ok(ip) = real.trim().parse::<IpAddr>()
         {
             return ip;
         }
@@ -234,14 +249,52 @@ mod tests {
     }
 
     #[test]
-    fn client_ip_prefers_x_real_ip() {
+    fn client_ip_ignores_a_client_supplied_x_real_ip_when_xff_is_present() {
+        // A proxy that appends XFF but does not touch X-Real-IP passes the
+        // client's own X-Real-IP through; it must not become the key.
         let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", HeaderValue::from_static("1.2.3.4"));
+        headers.insert("x-forwarded-for", HeaderValue::from_static("198.51.100.4"));
+        headers.insert("x-real-ip", HeaderValue::from_static("1.2.3.4"));
+        let addr: SocketAddr = "203.0.113.9:443".parse().unwrap();
+        assert_eq!(
+            client_ip(&headers, Some(addr), true),
+            "198.51.100.4".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn client_ip_falls_back_to_x_real_ip_without_xff() {
+        let mut headers = HeaderMap::new();
         headers.insert("x-real-ip", HeaderValue::from_static("198.51.100.7"));
         let addr: SocketAddr = "203.0.113.9:443".parse().unwrap();
         assert_eq!(
             client_ip(&headers, Some(addr), true),
             "198.51.100.7".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn ipv6_clients_share_a_budget_per_64() {
+        let limits = RateLimited::with_clock(FakeRelativeClock::default());
+        for i in 0..20u16 {
+            let ip: IpAddr = format!("2001:db8:1:2::{i:x}").parse().unwrap();
+            limits.check("/auth/dev-login", ip).unwrap();
+        }
+        // Another address in the same /64 is the same client...
+        assert!(
+            limits
+                .check("/auth/dev-login", "2001:db8:1:2:ffff::1".parse().unwrap())
+                .is_err()
+        );
+        // ...a different /64 is not, and v4-mapped v6 counts as its IPv4.
+        assert!(
+            limits
+                .check("/auth/dev-login", "2001:db8:1:3::1".parse().unwrap())
+                .is_ok()
+        );
+        assert_eq!(
+            rate_key("::ffff:198.51.100.9".parse().unwrap()),
+            "198.51.100.9".parse::<IpAddr>().unwrap()
         );
     }
 
