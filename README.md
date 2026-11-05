@@ -246,6 +246,8 @@ To rotate the primary encryption key without losing access to existing encrypted
 
 💾 **Backups, restore and data retention:** see [`docs/backup.md`](docs/backup.md) and `scripts/backup.sh`.
 
+🖥️ **Web dashboard guide (with screenshots) and self-hosting notes:** see [`docs/web/index.md`](docs/web/index.md).
+
 <details>
 <summary>📡 Android ingest contract</summary>
 
