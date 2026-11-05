@@ -58,7 +58,7 @@
        which consumes these custom properties. -->
   <link data-trunk rel="css" href="design-system/tokens/tokens.css"/>
   <link data-trunk rel="css" href="style.css"/>
-  <link data-trunk rel="rust" data-wasm-opt="z"/>
+  <link data-trunk rel="rust" data-wasm-opt="z" data-cargo-profile-release="wasm-release" data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext"/>
   <!-- Vendor assets (self-hosted for CSP script-src 'self'). -->
   <link data-trunk rel="copy-file" href="public/qrcode.min.js"/>
   <link data-trunk rel="copy-file" href="public/sw.js"/>

@@ -22,3 +22,14 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 thiserror = "2"
 tracing = "0.1"
+
+# The SPA's release build (selected by `data-cargo-profile-release` in
+# crates/web/index.html): optimised for download size, since every visitor pays
+# for the wasm. The server keeps the default `release` profile.
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
