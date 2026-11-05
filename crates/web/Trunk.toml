@@ -6,10 +6,14 @@
 # and its SRI digest) plus the unhashed vendor bundles, so it changes exactly when
 # something the worker caches changed. POSIX sh + cksum only; the hook runs after
 # Trunk has written the staging dir and before it is copied to dist/.
+#
+# Then gzip every text/wasm asset next to itself (`foo.wasm.gz`): the server serves
+# these to clients that accept gzip (ServeDir::precompressed_gzip), so the 6.5 MB
+# wasm goes out as ~2 MB without compressing it on every request.
 [[hooks]]
 stage = "post_build"
 command = "sh"
 command_arguments = [
   "-c",
-  "set -eu; d=\"$TRUNK_STAGING_DIR\"; id=$(cat \"$d/index.html\" \"$d\"/vendor/*.js \"$d\"/vendor/*.css | cksum | cut -d ' ' -f 1); sed \"s/__CTP_BUILD_ID__/$id/\" \"$d/sw.js\" > \"$d/sw.js.tmp\"; mv \"$d/sw.js.tmp\" \"$d/sw.js\"",
+  "set -eu; d=\"$TRUNK_STAGING_DIR\"; id=$(cat \"$d/index.html\" \"$d\"/vendor/*.js \"$d\"/vendor/*.css | cksum | cut -d ' ' -f 1); sed \"s/__CTP_BUILD_ID__/$id/\" \"$d/sw.js\" > \"$d/sw.js.tmp\"; mv \"$d/sw.js.tmp\" \"$d/sw.js\"; find \"$d\" -type f \\( -name '*.wasm' -o -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.webmanifest' -o -name '*.svg' \\) -exec gzip -9 -k -n -f {} +",
 ]
