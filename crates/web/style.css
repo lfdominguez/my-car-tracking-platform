@@ -428,8 +428,11 @@ h3 { font-size: var(--text-lg); }
 h1, h2, h3 { margin: 0 0 0.75rem; }
 .muted { color: var(--muted); }
 .grid { display: grid; gap: 1.1rem; }
+/* Let grid cells shrink below their content (a wide table scrolls inside its
+   .table-scroll instead of stretching the whole column past the viewport). */
+.grid > * { min-width: 0; }
 .grid.stats { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-.grid.two { grid-template-columns: 1.2fr 1fr; }
+.grid.two { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 
 /* ---- Surfaces ------------------------------------------------------------
    One card recipe: tinted surface, hairline border, real (soft, wide) shadow,

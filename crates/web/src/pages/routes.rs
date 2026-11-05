@@ -618,7 +618,7 @@ pub fn RouteCorridorPage() -> impl IntoView {
                     <h2 class="section-title" style="margin-top:1.25rem">{tr!("routes.path_variants")}</h2>
                     {show_all()}
                 </div>
-                <div class="table-wrap">
+                <div class="table-scroll">
                     <table
                         class="table routes-variant-table"
                         class:has-selection=move || selected.with(Option::is_some)
@@ -702,7 +702,7 @@ pub fn RouteCorridorPage() -> impl IntoView {
 
                 <Show when=move || detail.get().map(|d| !d.ors_alternatives.is_empty()).unwrap_or(false)>
                     <h2 class="section-title" style="margin-top:1.25rem">{tr!("routes.ors_alternatives")}</h2>
-                    <div class="table-wrap">
+                    <div class="table-scroll">
                         <table class="table">
                             <thead>
                                 <tr>

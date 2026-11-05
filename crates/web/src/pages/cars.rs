@@ -66,6 +66,7 @@ pub fn CarsPage() -> impl IntoView {
                         </div>
                     }
                 >
+                    <div class="table-scroll">
                     <table class="table">
                         <thead>
                             <tr><th></th><th>{tr!("common.name")}</th><th>{tr!("cars.model")}</th><th>{tr!("common.fuel")}</th><th>{tr!("cars.role")}</th><th></th></tr>
@@ -164,6 +165,7 @@ pub fn CarsPage() -> impl IntoView {
                             />
                         </tbody>
                     </table>
+                    </div>
                 </Show>
             </div>
 
@@ -514,6 +516,7 @@ pub fn CarDetailPage() -> impl IntoView {
 
                 <QrCode payload=qr_payload/>
 
+                <div class="table-scroll">
                 <table class="table">
                     <thead><tr><th>{tr!("common.name")}</th><th>{tr!("cars.prefix")}</th><th>{tr!("common.status")}</th><th></th></tr></thead>
                     <tbody>
@@ -606,6 +609,7 @@ pub fn CarDetailPage() -> impl IntoView {
                         />
                     </tbody>
                 </table>
+                </div>
             </div>
         </div>
 
