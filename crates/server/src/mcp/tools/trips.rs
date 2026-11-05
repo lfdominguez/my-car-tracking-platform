@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::mcp::token::clamp_list_limit;
-use crate::shares::access::can_read_car;
+use crate::shares::access::can_read_trip;
 use crate::trips::stats;
 use crate::units::{convert_fuel_l, convert_speed_kph};
 
@@ -179,6 +179,7 @@ pub async fn list_trips(
             c.owner_user_id = $1
             OR EXISTS (SELECT 1 FROM car_shares cs WHERE cs.car_id = t.car_id AND cs.user_id = $1)
         )
+        AND (t.finished OR c.owner_user_id = $1 OR c.share_live_position)
         AND ($2::uuid IS NULL OR t.car_id = $2)
         AND ($3::timestamptz IS NULL OR t.started_at >= $3)
         AND ($4::timestamptz IS NULL OR t.started_at <= $4)
@@ -203,12 +204,7 @@ pub async fn list_trips(
 }
 
 pub async fn get_trip(ctx: &ToolCtx<'_>, trip_id: Uuid) -> AppResult<TripDto> {
-    let car_id = sqlx::query_scalar::<_, Uuid>("SELECT car_id FROM tracks WHERE id = $1")
-        .bind(trip_id)
-        .fetch_optional(&ctx.state.pool)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    can_read_car(&ctx.state.pool, ctx.user.id, car_id).await?;
+    require_readable_trip(ctx, trip_id).await?;
 
     let sql = format!("{} WHERE t.id = $1", trip_select());
     let row = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(sql.as_str()))
@@ -221,11 +217,7 @@ pub async fn get_trip(ctx: &ToolCtx<'_>, trip_id: Uuid) -> AppResult<TripDto> {
 
 /// Ensure trip is readable; returns car_id.
 pub async fn require_readable_trip(ctx: &ToolCtx<'_>, trip_id: Uuid) -> AppResult<Uuid> {
-    let car_id = sqlx::query_scalar::<_, Uuid>("SELECT car_id FROM tracks WHERE id = $1")
-        .bind(trip_id)
-        .fetch_optional(&ctx.state.pool)
+    Ok(can_read_trip(&ctx.state.pool, ctx.user.id, trip_id)
         .await?
-        .ok_or(AppError::NotFound)?;
-    can_read_car(&ctx.state.pool, ctx.user.id, car_id).await?;
-    Ok(car_id)
+        .0)
 }

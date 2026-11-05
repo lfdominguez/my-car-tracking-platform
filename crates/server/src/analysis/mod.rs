@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
-use crate::shares::access::{can_read_car, require_owner};
+use crate::shares::access::{can_read_trip, require_owner};
 use crate::state::AppState;
 use crate::units::UnitSystem;
 
@@ -95,11 +95,7 @@ async fn get_analysis(
     .await?
     .ok_or(AppError::NotFound)?;
 
-    let car_id = sqlx::query_scalar::<_, Uuid>("SELECT car_id FROM tracks WHERE id = $1")
-        .bind(id)
-        .fetch_one(&state.pool)
-        .await?;
-    can_read_car(&state.pool, user.id, car_id).await?;
+    can_read_trip(&state.pool, user.id, id).await?;
 
     let status: String = row.get("analysis_status");
     let owner_id: Uuid = row.get("owner_user_id");

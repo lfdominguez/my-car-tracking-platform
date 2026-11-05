@@ -208,6 +208,76 @@ async fn ending_a_share_drops_the_members_places_and_alert_rules() {
 }
 
 #[tokio::test]
+async fn open_trips_stay_hidden_from_members_while_live_sharing_is_off() {
+    let Some(base) = start_server().await else {
+        eprintln!("skipping: DATABASE_URL not set or DB unavailable");
+        return;
+    };
+    let owner = login(&base).await;
+    let viewer = login(&base).await;
+    let car_id = create_car(&base, &owner).await;
+    common::share_car(&base, &owner, &car_id, &viewer, "viewer").await;
+
+    let pool = common::pool().await;
+    let open = common::seed_trip(&pool, &car_id).await;
+    let finished = common::seed_trip(&pool, &car_id).await;
+    sqlx::query("UPDATE tracks SET finished = false, finished_at = NULL WHERE id = $1")
+        .bind(open)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE cars SET share_live_position = false WHERE id = $1::uuid")
+        .bind(&car_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let status = |user: &User, path: String| {
+        let req = user.client.get(format!("{base}{path}"));
+        async move { req.send().await.unwrap().status() }
+    };
+    let ids = |user: &User| {
+        let req = user.client.get(format!("{base}/api/trips?car_id={car_id}"));
+        async move {
+            let v: Value = req.send().await.unwrap().json().await.unwrap();
+            v.to_string()
+        }
+    };
+
+    for path in ["", "/points", "/map", "/export?format=gpx"] {
+        assert_eq!(
+            status(&viewer, format!("/api/trips/{open}{path}")).await,
+            reqwest::StatusCode::NOT_FOUND,
+            "a member must not read the open trip{path}"
+        );
+        assert!(
+            status(&owner, format!("/api/trips/{open}{path}"))
+                .await
+                .is_success()
+        );
+    }
+    assert!(
+        status(&viewer, format!("/api/trips/{finished}/points"))
+            .await
+            .is_success()
+    );
+    let listed = ids(&viewer).await;
+    assert!(!listed.contains(&open.to_string()) && listed.contains(&finished.to_string()));
+    assert!(ids(&owner).await.contains(&open.to_string()));
+
+    sqlx::query("UPDATE cars SET share_live_position = true WHERE id = $1::uuid")
+        .bind(&car_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        status(&viewer, format!("/api/trips/{open}/points"))
+            .await
+            .is_success()
+    );
+}
+
+#[tokio::test]
 async fn same_site_post_with_the_session_cookie_is_rejected() {
     let Some(base) = start_server().await else {
         eprintln!("skipping: DATABASE_URL not set or DB unavailable");
