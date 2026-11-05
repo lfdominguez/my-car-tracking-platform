@@ -4,6 +4,13 @@ use wasm_bindgen::prelude::*;
 use crate::api::TripPoint;
 
 #[wasm_bindgen(inline_js = r#"
+// Text for setHTML popups. Labels come from feature properties (server data), so
+// they must not be able to inject markup if they ever become user-editable.
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
 /**
  * Load a self-hosted vendor script on first use instead of blocking <head>.
  * Same-origin /vendor URLs keep CSP `script-src 'self'` satisfied. The promise is
@@ -1017,7 +1024,7 @@ function bindTripInteractions(entry) {
     const label = (f.properties && f.properties.dwell_label) || tt('js.map.stop', 'Stop');
     stopPopup
       .setLngLat(coords)
-      .setHTML(`<div class="trip-stop-popup-inner"><strong>${tt('js.map.stopped', 'Stopped')}</strong><span>${label}</span></div>`)
+      .setHTML(`<div class="trip-stop-popup-inner"><strong>${escapeHtml(tt('js.map.stopped', 'Stopped'))}</strong><span>${escapeHtml(label)}</span></div>`)
       .addTo(map);
   });
   map.on('mouseleave', 'trip-stops', () => {
@@ -1559,6 +1566,13 @@ function tt(key, fallback) {
   return (table && table[key]) || fallback;
 }
 
+// Text for setHTML popups. Labels come from feature properties (server data), so
+// they must not be able to inject markup if they ever become user-editable.
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
 /**
  * Load a self-hosted vendor script on first use instead of blocking <head>.
  * Same-origin /vendor URLs keep CSP `script-src 'self'` satisfied. The promise is
@@ -1918,9 +1932,9 @@ function ensureRouteOptLayers(map) {
     const html =
       '<div class="route-opt-popup-inner">' +
       '<span class="route-opt-popup-kind ' + (props.kind === 'ors' ? 'is-ors' : 'is-variant') + '">' +
-      kind +
+      escapeHtml(kind) +
       '</span>' +
-      '<strong>' + title + '</strong>' +
+      '<strong>' + escapeHtml(title) + '</strong>' +
       '<span class="route-opt-popup-style">' +
       (props.kind === 'ors'
         ? tt('js.route.dashed', 'Dashed line · router estimate')
