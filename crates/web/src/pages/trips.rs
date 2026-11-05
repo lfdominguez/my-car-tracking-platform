@@ -21,6 +21,16 @@ use crate::pages::trip_replay::TripReplay;
 use crate::pages::trips_views::{TripsCalendar, TripsOverlayMap};
 use crate::units::{avg_economy, fmt_distance, fmt_economy, fmt_fuel, fmt_speed, use_unit_prefs};
 
+/// Two futures concurrently, via [`join3`].
+async fn join2<A, B>(a: A, b: B) -> (A::Output, B::Output)
+where
+    A: std::future::Future,
+    B: std::future::Future,
+{
+    let (a, b, ()) = join3(a, b, std::future::ready(())).await;
+    (a, b)
+}
+
 /// Drive three futures concurrently and return all outputs (a dependency-free
 /// `futures::join!` for the one place that needs it).
 async fn join3<A, B, C>(a: A, b: B, c: C) -> (A::Output, B::Output, C::Output)
@@ -1201,60 +1211,54 @@ pub fn TripDetailPage() -> impl IntoView {
         let id_fetch = id.clone();
         leptos::task::spawn_local(async move {
             let mut errs: Vec<String> = Vec::new();
-            match get_trip(&id_fetch).await {
-                Ok(t) => {
-                    if alive_fetch.load(Ordering::SeqCst) {
-                        trip.set(Some(t));
-                    }
-                }
-                Err(e) => {
-                    // No trip (deleted, not shared, still private): the rest would
-                    // only pile more failures onto this one.
-                    if alive_fetch.load(Ordering::SeqCst) {
-                        error.set(Some(e.to_string()));
-                        loading.set(false);
-                    }
-                    return;
-                }
-            }
-            if !alive_fetch.load(Ordering::SeqCst) {
-                return;
-            }
-            // Fetched together and applied in one synchronous block, so the map
-            // (which depends on all three) builds once instead of once per
-            // response, and the three round trips overlap.
-            let (p, g, f) = join3(
-                trip_points(&id_fetch, Some(DETAIL_MAX_POINTS)),
-                trip_map(&id_fetch),
-                trip_traffic_frames(&id_fetch),
+            // One round trip instead of three: the trip, its points, traffic frames
+            // and analysis are requested together and applied in one synchronous
+            // block, so the map (which depends on them) builds once.
+            let ((t, p, f), a) = join2(
+                join3(
+                    get_trip(&id_fetch),
+                    trip_points(&id_fetch, Some(DETAIL_MAX_POINTS)),
+                    trip_traffic_frames(&id_fetch),
+                ),
+                fetch_trip_analysis(&id_fetch),
             )
             .await;
             if !alive_fetch.load(Ordering::SeqCst) {
                 return;
             }
+            match t {
+                Ok(t) => trip.set(Some(t)),
+                Err(e) => {
+                    // No trip (deleted, not shared, still private): the other
+                    // answers would only pile more failures onto this one.
+                    error.set(Some(e.to_string()));
+                    loading.set(false);
+                    return;
+                }
+            }
+            // The full-resolution GeoJSON is only drawn when the points carry fewer
+            // than two GPS fixes (renderTripMap's fallback), so fetch it only then.
+            let fixes = p.as_ref().map_or(0, |p| {
+                p.iter().filter(|x| x.lat.is_some() && x.lon.is_some()).count()
+            });
             match p {
                 Ok(p) => points.set(p),
                 Err(e) => errs.push(e.to_string()),
             }
-            match g {
-                Ok(g) => geojson.set(Some(g)),
-                Err(e) => errs.push(e.to_string()),
-            }
             traffic_frames.set(f.unwrap_or_default());
-            match fetch_trip_analysis(&id_fetch).await {
-                Ok(a) => {
-                    if alive_fetch.load(Ordering::SeqCst) {
-                        analysis.set(Some(a));
-                    }
-                }
-                Err(e) => {
-                    if alive_fetch.load(Ordering::SeqCst) {
-                        analysis_err.set(Some(sanitize_analysis_ui_error(&e.to_string())));
-                    }
-                }
+            match a {
+                Ok(a) => analysis.set(Some(a)),
+                Err(e) => analysis_err.set(Some(sanitize_analysis_ui_error(&e.to_string()))),
             }
-            if !alive_fetch.load(Ordering::SeqCst) {
-                return;
+            if fixes < 2 {
+                let g = trip_map(&id_fetch).await;
+                if !alive_fetch.load(Ordering::SeqCst) {
+                    return;
+                }
+                match g {
+                    Ok(g) => geojson.set(Some(g)),
+                    Err(e) => errs.push(e.to_string()),
+                }
             }
             error.set((!errs.is_empty()).then(|| errs.join("; ")));
             loading.set(false);
