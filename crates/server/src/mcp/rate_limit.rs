@@ -12,9 +12,11 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use governor::clock::{Clock, DefaultClock};
+use governor::clock::{Clock, MonotonicClock};
+use governor::middleware::NoOpMiddleware;
 use governor::state::keyed::DefaultKeyedStateStore;
 use governor::{Quota, RateLimiter};
+use std::time::Instant;
 use uuid::Uuid;
 
 use super::auth::McpUser;
@@ -24,8 +26,11 @@ const REQUESTS_PER_MINUTE: u32 = 120;
 /// Requests a token may make back-to-back before the sustained rate applies.
 const BURST: u32 = 40;
 
+/// Uses `std::time::Instant`, not governor's TSC-based default clock; see
+/// `crate::middleware::rate_limit::RateLimited`.
 pub struct McpRateLimiter {
-    limiter: RateLimiter<Uuid, DefaultKeyedStateStore<Uuid>, DefaultClock>,
+    limiter:
+        RateLimiter<Uuid, DefaultKeyedStateStore<Uuid>, MonotonicClock, NoOpMiddleware<Instant>>,
 }
 
 impl McpRateLimiter {
@@ -37,7 +42,11 @@ impl McpRateLimiter {
         let rate = NonZeroU32::new(per_minute.max(1)).expect("non-zero");
         let burst = NonZeroU32::new(burst.max(1)).expect("non-zero");
         Self {
-            limiter: RateLimiter::keyed(Quota::per_minute(rate).allow_burst(burst)),
+            limiter: RateLimiter::new(
+                Quota::per_minute(rate).allow_burst(burst),
+                DefaultKeyedStateStore::default(),
+                MonotonicClock,
+            ),
         }
     }
 
@@ -45,7 +54,7 @@ impl McpRateLimiter {
     pub fn check(&self, user_id: Uuid) -> Result<(), u64> {
         self.limiter.check_key(&user_id).map_err(|not_until| {
             not_until
-                .wait_time_from(DefaultClock::default().now())
+                .wait_time_from(self.limiter.clock().now())
                 .as_secs()
                 .max(1)
         })

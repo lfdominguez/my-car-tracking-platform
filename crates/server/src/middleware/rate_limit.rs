@@ -9,51 +9,77 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use governor::clock::{Clock, DefaultClock};
+use governor::clock::{Clock, MonotonicClock};
+use governor::middleware::NoOpMiddleware;
 use governor::state::keyed::DefaultKeyedStateStore;
 use governor::{Quota, RateLimiter};
 use serde_json::json;
 
 use crate::state::AppState;
 
-type IpLimiter = RateLimiter<IpAddr, DefaultKeyedStateStore<IpAddr>, DefaultClock>;
+type IpLimiter<C> =
+    RateLimiter<IpAddr, DefaultKeyedStateStore<IpAddr>, C, NoOpMiddleware<<C as Clock>::Instant>>;
 
 /// Per-IP keyed rate limiters used by the app.
+///
+/// The clock is `std::time::Instant` ([`MonotonicClock`]), not governor's default
+/// TSC-based `QuantaClock`: on hosts whose kernel distrusts the TSC, a quanta reading
+/// that jumps ahead stores an arrival time in the future and the key never refills.
 #[derive(Clone)]
-pub struct RateLimited {
-    global: Arc<IpLimiter>,
-    auth: Arc<IpLimiter>,
-    ingest: Arc<IpLimiter>,
+pub struct RateLimited<C: Clock = MonotonicClock> {
+    global: Arc<IpLimiter<C>>,
+    auth: Arc<IpLimiter<C>>,
+    ingest: Arc<IpLimiter<C>>,
 }
 
 impl RateLimited {
     pub fn new() -> Self {
+        Self::with_clock(MonotonicClock)
+    }
+}
+
+impl<C: Clock + Clone> RateLimited<C> {
+    fn with_clock(clock: C) -> Self {
+        let limiter = |n| {
+            Arc::new(RateLimiter::new(
+                per_minute(n),
+                DefaultKeyedStateStore::default(),
+                clock.clone(),
+            ))
+        };
         Self {
-            global: Arc::new(RateLimiter::keyed(per_minute(300))),
-            auth: Arc::new(RateLimiter::keyed(per_minute(20))),
-            ingest: Arc::new(RateLimiter::keyed(per_minute(120))),
+            global: limiter(300),
+            auth: limiter(20),
+            ingest: limiter(120),
         }
     }
 
+    /// `Ok` when `path` is not rate limited or the key has capacity; otherwise the
+    /// seconds to wait. Static SPA files (anything outside the API, auth, MCP and
+    /// health routes) are not limited: one page load fetches ~20 of them, which would
+    /// otherwise eat the API budget of a whole household behind one address.
     pub fn check(&self, path: &str, ip: IpAddr) -> Result<(), u64> {
         let limiter = if path.starts_with("/auth") {
             &self.auth
         } else if path.starts_with("/api/track") {
             &self.ingest
-        } else {
+        } else if ["/api", "/mcp", "/health"]
+            .iter()
+            .any(|p| path.starts_with(p))
+        {
             &self.global
+        } else {
+            return Ok(());
         };
         match limiter.check_key(&ip) {
             Ok(()) => Ok(()),
             Err(not_until) => {
-                let wait = not_until.wait_time_from(DefaultClock::default().now());
+                let wait = not_until.wait_time_from(limiter.clock().now());
                 Err(wait.as_secs().max(1))
             }
         }
     }
-}
 
-impl RateLimited {
     /// Drop per-IP state that has fully refilled. Keyed limiters otherwise keep one
     /// entry per address ever seen, so memory grows with every new client.
     pub fn prune(&self) {
@@ -145,6 +171,42 @@ pub async fn rate_limit_middleware(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use governor::clock::FakeRelativeClock;
+    use std::time::Duration;
+
+    #[test]
+    fn drained_key_refills_at_the_quota_rate() {
+        let clock = FakeRelativeClock::default();
+        let limits = RateLimited::with_clock(clock.clone());
+        let ip: IpAddr = "198.51.100.1".parse().unwrap();
+        for _ in 0..300 {
+            assert!(limits.check("/api/trips", ip).is_ok());
+        }
+        assert_eq!(limits.check("/api/trips", ip), Err(1));
+        // 300/min = one cell per 200 ms: 30 s restores 150 requests, not one more.
+        clock.advance(Duration::from_secs(30));
+        for _ in 0..150 {
+            assert!(limits.check("/api/trips", ip).is_ok());
+        }
+        assert!(limits.check("/api/trips", ip).is_err());
+        clock.advance(Duration::from_secs(60));
+        assert!(limits.check("/api/trips", ip).is_ok());
+    }
+
+    #[test]
+    fn static_files_do_not_spend_the_api_budget() {
+        let limits = RateLimited::with_clock(FakeRelativeClock::default());
+        let ip: IpAddr = "198.51.100.2".parse().unwrap();
+        for _ in 0..1000 {
+            assert!(limits.check("/web-abc_bg.wasm", ip).is_ok());
+            assert!(limits.check("/app/trips", ip).is_ok());
+        }
+        assert!(limits.check("/api/me", ip).is_ok());
+        for _ in 0..299 {
+            limits.check("/health", ip).unwrap();
+        }
+        assert!(limits.check("/mcp", ip).is_err());
+    }
 
     #[test]
     fn client_ip_uses_connect_by_default() {
