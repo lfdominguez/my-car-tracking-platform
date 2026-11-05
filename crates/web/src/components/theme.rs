@@ -62,6 +62,16 @@ fn write_attr(theme: Theme) {
         return;
     };
     let _ = el.set_attribute("data-theme", theme.as_str());
+    // The browser bar / PWA title bar follows the theme too; same colours as the
+    // boot script in index.html (canvas of each theme).
+    if let Ok(Some(meta)) = doc.query_selector("meta[name=\"theme-color\"]") {
+        let color = if theme.as_str() == "light" {
+            "#f5f6fa"
+        } else {
+            "#08090d"
+        };
+        let _ = meta.set_attribute("content", color);
+    }
 
     if let Ok(Some(storage)) = win.local_storage() {
         let _ = storage.set_item(STORAGE_KEY, theme.as_str());
