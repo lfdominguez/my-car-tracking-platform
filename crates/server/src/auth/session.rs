@@ -27,11 +27,37 @@ pub struct NewSessionMeta<'a> {
     pub user_agent: Option<&'a str>,
 }
 
-/// Not called today; kept as the read side of `SESSION_COOKIE` so callers
-/// never hard-code the cookie name.
-#[allow(dead_code)]
-pub fn session_cookie_name() -> &'static str {
-    SESSION_COOKIE
+/// Session cookie name. Over https it carries the `__Host-` prefix, which browsers
+/// only accept with Secure, Path=/ and no Domain: a sibling subdomain cannot plant
+/// one (cookie tossing, e.g. signing a victim into the attacker's account). Only
+/// that name is read when secure, so a tossed unprefixed cookie is ignored. Plain
+/// http (local dev, tests) keeps the bare name, as browsers reject `__Host-` there.
+pub fn session_cookie_name(secure: bool) -> &'static str {
+    if secure {
+        "__Host-ctp_session"
+    } else {
+        SESSION_COOKIE
+    }
+}
+
+/// OAuth state cookie name; same rule as [`session_cookie_name`].
+fn oauth_state_cookie_name(secure: bool) -> &'static str {
+    if secure {
+        "__Host-ctp_oauth_state"
+    } else {
+        OAUTH_STATE_COOKIE
+    }
+}
+
+/// Removal cookies for both spellings of a name, so clearing also removes a
+/// cookie set before the prefix existed.
+fn clear_cookies(jar: CookieJar, names: [&'static str; 2]) -> CookieJar {
+    names.into_iter().fold(jar, |jar, name| {
+        let mut cookie = Cookie::new(name, "");
+        cookie.set_path("/");
+        cookie.make_removal();
+        jar.add(cookie)
+    })
 }
 
 pub fn session_is_idle(
@@ -74,10 +100,11 @@ pub async fn create_session(
     user_id: Uuid,
     meta: NewSessionMeta<'_>,
 ) -> AppResult<(CookieJar, String)> {
+    let secure = state.config.public_base_url.starts_with("https");
     // Signing in again from a browser that still holds a session replaces it,
     // rather than leaving the old row to linger until it expires.
     if let Some(old) = jar
-        .get(SESSION_COOKIE)
+        .get(session_cookie_name(secure))
         .map(|c| c.value())
         .filter(|v| !v.is_empty())
     {
@@ -109,7 +136,7 @@ pub async fn create_session(
 
     let cookie = build_session_cookie(
         &token,
-        state.config.public_base_url.starts_with("https"),
+        secure,
         TimeDuration::days(state.config.session_absolute_days),
     );
     Ok((jar.add(cookie), session_id))
@@ -131,10 +158,7 @@ pub async fn destroy_session(
 
 /// Clear the session cookie without touching the database.
 pub fn clear_session_cookie(jar: CookieJar) -> CookieJar {
-    let mut cookie = Cookie::new(SESSION_COOKIE, "");
-    cookie.set_path("/");
-    cookie.make_removal();
-    jar.add(cookie)
+    clear_cookies(jar, [SESSION_COOKIE, session_cookie_name(true)])
 }
 
 /// Delete one session owned by `user_id`. Returns whether a row was deleted.
@@ -227,7 +251,7 @@ pub async fn load_session_user(state: &AppState, token: &str) -> AppResult<Optio
 }
 
 fn build_session_cookie(session_id: &str, secure: bool, max_age: TimeDuration) -> Cookie<'static> {
-    let mut cookie = Cookie::new(SESSION_COOKIE, session_id.to_string());
+    let mut cookie = Cookie::new(session_cookie_name(secure), session_id.to_string());
     cookie.set_http_only(true);
     cookie.set_path("/");
     cookie.set_same_site(SameSite::Lax);
@@ -237,7 +261,7 @@ fn build_session_cookie(session_id: &str, secure: bool, max_age: TimeDuration) -
 }
 
 pub fn set_oauth_state_cookie(jar: CookieJar, state: &str, secure: bool) -> CookieJar {
-    let mut cookie = Cookie::new(OAUTH_STATE_COOKIE, state.to_string());
+    let mut cookie = Cookie::new(oauth_state_cookie_name(secure), state.to_string());
     cookie.set_http_only(true);
     cookie.set_path("/");
     cookie.set_same_site(SameSite::Lax);
@@ -247,14 +271,11 @@ pub fn set_oauth_state_cookie(jar: CookieJar, state: &str, secure: bool) -> Cook
 }
 
 pub fn clear_oauth_state_cookie(jar: CookieJar) -> CookieJar {
-    let mut cookie = Cookie::new(OAUTH_STATE_COOKIE, "");
-    cookie.set_path("/");
-    cookie.make_removal();
-    jar.add(cookie)
+    clear_cookies(jar, [OAUTH_STATE_COOKIE, oauth_state_cookie_name(true)])
 }
 
-pub fn oauth_state_from_jar(jar: &CookieJar) -> Option<String> {
-    jar.get(OAUTH_STATE_COOKIE)
+pub fn oauth_state_from_jar(jar: &CookieJar, secure: bool) -> Option<String> {
+    jar.get(oauth_state_cookie_name(secure))
         .map(|c| c.value().to_string())
         .filter(|v| !v.is_empty())
 }
@@ -288,6 +309,23 @@ fn _use_app_error() -> AppError {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn secure_cookies_use_the_host_prefix_with_its_required_attributes() {
+        let c = build_session_cookie("t", true, TimeDuration::days(1));
+        assert_eq!(c.name(), "__Host-ctp_session");
+        // Browsers drop a __Host- cookie unless it is Secure, Path=/ and has no Domain.
+        assert_eq!(c.secure(), Some(true));
+        assert_eq!(c.path(), Some("/"));
+        assert_eq!(c.domain(), None);
+        assert_eq!(
+            build_session_cookie("t", false, TimeDuration::days(1)).name(),
+            "ctp_session"
+        );
+        let jar = set_oauth_state_cookie(CookieJar::new(), "s", true);
+        assert_eq!(oauth_state_from_jar(&jar, true).as_deref(), Some("s"));
+        assert_eq!(oauth_state_from_jar(&jar, false), None);
+    }
 
     #[test]
     fn test_session_is_idle() {

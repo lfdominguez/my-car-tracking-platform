@@ -104,7 +104,8 @@ async fn google_callback_inner(
     headers: HeaderMap,
     Query(q): Query<CallbackQuery>,
 ) -> AppResult<Response> {
-    let cookie = oauth_state_from_jar(&jar)
+    let secure = state.config.public_base_url.starts_with("https");
+    let cookie = oauth_state_from_jar(&jar, secure)
         .and_then(|c| decode_oauth_cookie(&state.config.session_secret, &c));
     let query_state = q.state.as_deref();
     let Some((cookie_state, pkce_verifier)) = cookie else {
