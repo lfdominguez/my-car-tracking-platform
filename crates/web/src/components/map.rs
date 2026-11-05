@@ -1506,21 +1506,31 @@ pub fn TripMap(
         disposeTripMap(id);
     });
 
+    // Only the speed unit affects the map; a Memo so other preference changes
+    // (economy unit, timezone…) do not re-serialise and redraw every point.
+    let speed_unit = Memo::new(move |_| prefs.with(|p| p.labels.speed.to_string()));
+
     Effect::new(move |_| {
         // Prefer try_* so a late effect tick after unmount cannot panic the SPA.
-        let Some(prefs_now) = prefs.try_get() else {
+        let Some(unit) = speed_unit.try_get() else {
             return;
         };
-        setTripMapSpeedUnit(prefs_now.labels.speed);
+        setTripMapSpeedUnit(&unit);
         let Some(gj) = geojson.try_get() else {
             return;
         };
-        let Some(pts) = points.try_get() else {
+        // Serialised in place: `try_get` would clone up to 2,000 points first.
+        let Some((n_points, pts_json)) = points.try_with(|pts| {
+            (
+                pts.len(),
+                serde_json::to_string(pts).unwrap_or_else(|_| "[]".into()),
+            )
+        }) else {
             return;
         };
         let frames = traffic_frames.try_get().unwrap_or_default();
         // Need either a line payload or enough points to draw.
-        if gj.is_none() && pts.len() < 2 {
+        if gj.is_none() && n_points < 2 {
             clearTripMap(id);
             return;
         }
@@ -1533,7 +1543,6 @@ pub fn TripMap(
         let Ok(js) = serde_wasm_bindgen_compat(&gj_val) else {
             return;
         };
-        let pts_json = serde_json::to_string(&pts).unwrap_or_else(|_| "[]".into());
         let traffic_json = serde_json::to_string(&frames).unwrap_or_else(|_| "[]".into());
         renderTripMap(id, &js, &pts_json, &traffic_json);
     });

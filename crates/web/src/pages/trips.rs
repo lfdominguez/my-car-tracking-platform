@@ -1977,8 +1977,12 @@ fn traffic_route_toolbar(
                         }
                         return;
                     }
-                    for _ in 0..60 {
-                        gloo_timers::future::TimeoutFuture::new(500).await;
+                    // Each poll re-runs the full trip summary on the server: start at
+                    // 1 s and back off to 5 s (~90 s in all) instead of every 500 ms.
+                    let mut wait_ms = 1000u32;
+                    for _ in 0..20 {
+                        gloo_timers::future::TimeoutFuture::new(wait_ms).await;
+                        wait_ms = (wait_ms * 3 / 2).min(5000);
                         if !still_current() {
                             return;
                         }
