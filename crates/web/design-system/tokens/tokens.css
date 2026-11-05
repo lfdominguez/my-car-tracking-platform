@@ -152,7 +152,9 @@
   --color-fg-ink: #f1f4f9;
   --color-fg-body: #c2c9d6;
   --color-fg-muted: #838da3;
-  --color-fg-faint: #5d6579;
+  /* Every use is text, so faint must still reach WCAG AA (4.5:1) on the lightest
+     dark surface (overlay #1d212c): 4.53:1. Was #5d6579 (2.76:1). */
+  --color-fg-faint: #7f889d;
   --color-fg-on-accent: #04070f;
 
   --color-border-default: rgba(160, 178, 214, 0.10);
@@ -231,7 +233,9 @@
   --color-fg-ink: #f1f4f9;
   --color-fg-body: #c2c9d6;
   --color-fg-muted: #838da3;
-  --color-fg-faint: #5d6579;
+  /* Every use is text, so faint must still reach WCAG AA (4.5:1) on the lightest
+     dark surface (overlay #1d212c): 4.53:1. Was #5d6579 (2.76:1). */
+  --color-fg-faint: #7f889d;
   --color-fg-on-accent: #04070f;
 
   --color-border-default: rgba(160, 178, 214, 0.10);
@@ -297,7 +301,9 @@
   --color-fg-ink: #0d1220;
   --color-fg-body: #3d4759;
   --color-fg-muted: #646e83;
-  --color-fg-faint: #8b93a5;
+  /* AA (4.5:1) on the darkest light surface (inset #eef0f6): 4.55:1. Was #8b93a5
+     (2.70:1). This leaves faint close to muted; the gap could not be kept. */
+  --color-fg-faint: #646d82;
   --color-fg-on-accent: #ffffff;
 
   --color-border-default: rgba(13, 18, 32, 0.09);
