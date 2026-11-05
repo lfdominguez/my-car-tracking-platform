@@ -1239,7 +1239,9 @@ pub fn TripDetailPage() -> impl IntoView {
             // The full-resolution GeoJSON is only drawn when the points carry fewer
             // than two GPS fixes (renderTripMap's fallback), so fetch it only then.
             let fixes = p.as_ref().map_or(0, |p| {
-                p.iter().filter(|x| x.lat.is_some() && x.lon.is_some()).count()
+                p.iter()
+                    .filter(|x| x.lat.is_some() && x.lon.is_some())
+                    .count()
             });
             match p {
                 Ok(p) => points.set(p),
