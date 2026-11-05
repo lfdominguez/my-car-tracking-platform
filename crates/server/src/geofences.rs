@@ -108,6 +108,38 @@ async fn fences_for_car(pool: &PgPool, car_id: Uuid) -> AppResult<Vec<Geofence>>
         .await?)
 }
 
+/// `user_id`'s own places that apply to `car_id` (bound to it, or unbound). For
+/// naming things in that user's views without showing other members' places.
+pub(crate) async fn user_fences_for_car(
+    pool: &PgPool,
+    user_id: Uuid,
+    car_id: Uuid,
+) -> AppResult<Vec<Geofence>> {
+    let sql = format!(
+        "SELECT {COLS} FROM geofences g
+         WHERE g.user_id = $1 AND (g.car_id IS NULL OR g.car_id = $2)"
+    );
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(user_id)
+        .bind(car_id)
+        .fetch_all(pool)
+        .await?)
+}
+
+/// The place `(lat, lon)` is in. Smallest containing fence wins, so "Office"
+/// beats "City" when both match.
+pub(crate) fn smallest_containing(fences: &[Geofence], lat: f64, lon: f64) -> Option<&Geofence> {
+    fences
+        .iter()
+        .filter(|f| f.contains(lat, lon))
+        .min_by(|a, b| {
+            a.radius_m
+                .unwrap_or(f64::MAX)
+                .partial_cmp(&b.radius_m.unwrap_or(f64::MAX))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+}
+
 /// Record enter/exit transitions for the new fixes of one car.
 pub async fn evaluate_points(
     pool: &PgPool,
@@ -224,19 +256,8 @@ pub async fn label_trip(pool: &PgPool, track_id: Uuid) -> AppResult<()> {
         return Ok(());
     };
     let fences = fences_for_car(pool, car_id).await?;
-    // Smallest containing fence wins, so "Office" beats "City" when both match.
     let pick = |lat: Option<f64>, lon: Option<f64>| -> Option<Uuid> {
-        let (lat, lon) = (lat?, lon?);
-        fences
-            .iter()
-            .filter(|f| f.contains(lat, lon))
-            .min_by(|a, b| {
-                a.radius_m
-                    .unwrap_or(f64::MAX)
-                    .partial_cmp(&b.radius_m.unwrap_or(f64::MAX))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .map(|f| f.id)
+        smallest_containing(&fences, lat?, lon?).map(|f| f.id)
     };
     sqlx::query("UPDATE tracks SET start_geofence_id = $2, end_geofence_id = $3 WHERE id = $1")
         .bind(track_id)

@@ -58,6 +58,10 @@ pub struct CorridorSummaryDto {
     pub start_lon: f64,
     pub end_lat: f64,
     pub end_lon: f64,
+    /// The caller's own place names at the endpoints, when the endpoints fall
+    /// inside one, so the UI can say "Home → Office" instead of coordinates.
+    pub start_place: Option<String>,
+    pub end_place: Option<String>,
     pub is_round_trip: bool,
     pub via_lat: Option<f64>,
     pub via_lon: Option<f64>,
@@ -129,6 +133,10 @@ async fn summary(
     .await?;
 
     let now = super::job::owner_local_now(&state.pool, q.car_id).await?;
+    let places = crate::geofences::user_fences_for_car(&state.pool, user.id, q.car_id).await?;
+    let place_at = |lat: f64, lon: f64| {
+        crate::geofences::smallest_containing(&places, lat, lon).map(|f| f.name.clone())
+    };
     let mut corridors = Vec::new();
     let mut insights: Vec<InsightDto> = Vec::new();
     for r in corridors_rows {
@@ -151,13 +159,21 @@ async fn summary(
             insights.extend(drafts_to_dtos(id, drafts, now));
         }
 
+        let (start_lat, start_lon, end_lat, end_lon): (f64, f64, f64, f64) = (
+            r.try_get("start_lat")?,
+            r.try_get("start_lon")?,
+            r.try_get("end_lat")?,
+            r.try_get("end_lon")?,
+        );
         corridors.push(CorridorSummaryDto {
             id,
             car_id: r.try_get("car_id")?,
-            start_lat: r.try_get("start_lat")?,
-            start_lon: r.try_get("start_lon")?,
-            end_lat: r.try_get("end_lat")?,
-            end_lon: r.try_get("end_lon")?,
+            start_lat,
+            start_lon,
+            end_lat,
+            end_lon,
+            start_place: place_at(start_lat, start_lon),
+            end_place: place_at(end_lat, end_lon),
             is_round_trip: r.try_get("is_round_trip")?,
             via_lat: r.try_get("via_lat")?,
             via_lon: r.try_get("via_lon")?,
@@ -231,6 +247,9 @@ pub struct CorridorDetailResponse {
     pub start_lon: f64,
     pub end_lat: f64,
     pub end_lon: f64,
+    /// See [`CorridorSummaryDto::start_place`].
+    pub start_place: Option<String>,
+    pub end_place: Option<String>,
     pub is_round_trip: bool,
     pub via_lat: Option<f64>,
     pub via_lon: Option<f64>,
@@ -438,13 +457,25 @@ async fn corridor_detail(
     let drafts = build_insights(&labels, &samples, &ors_refs, now, 3);
     let insights = drafts_to_dtos(id, drafts, now);
 
+    let (start_lat, start_lon, end_lat, end_lon): (f64, f64, f64, f64) = (
+        corridor.try_get("start_lat")?,
+        corridor.try_get("start_lon")?,
+        corridor.try_get("end_lat")?,
+        corridor.try_get("end_lon")?,
+    );
+    let places = crate::geofences::user_fences_for_car(&state.pool, user.id, car_id).await?;
+    let place_at = |lat: f64, lon: f64| {
+        crate::geofences::smallest_containing(&places, lat, lon).map(|f| f.name.clone())
+    };
     Ok(Json(CorridorDetailResponse {
         id,
         car_id,
-        start_lat: corridor.try_get("start_lat")?,
-        start_lon: corridor.try_get("start_lon")?,
-        end_lat: corridor.try_get("end_lat")?,
-        end_lon: corridor.try_get("end_lon")?,
+        start_lat,
+        start_lon,
+        end_lat,
+        end_lon,
+        start_place: place_at(start_lat, start_lon),
+        end_place: place_at(end_lat, end_lon),
         is_round_trip: corridor.try_get("is_round_trip")?,
         via_lat: corridor.try_get("via_lat")?,
         via_lon: corridor.try_get("via_lon")?,
