@@ -29,15 +29,19 @@ jobs:
             suffix: ""
             context: .
             file: ./Dockerfile
+            platforms: linux/amd64,linux/arm64
           # PaddleOCR sidecar for fuel-ticket reading (OCR_URL).
           - name: ocr
             suffix: "-ocr"
             context: ./ocr
             file: ./ocr/Dockerfile
+            platforms: linux/amd64
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@68827325e0b33c7199eb31dd4e31fbe9023e06e3 # v3.2.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to GitHub Container Registry
@@ -76,7 +80,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
-          platforms: linux/amd64
+          platforms: ${{ matrix.platforms }}
 
       - name: Image digest
         if: github.event_name != 'pull_request'
