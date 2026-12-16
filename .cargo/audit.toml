@@ -16,4 +16,10 @@ ignore = [
     # `web-push-native` 0.5.0 (latest) -> jwt-simple 0.12 (VAPID signing).
     # Re-check when web-push-native moves to jwt-simple >= 0.13.
     "RUSTSEC-2026-0387",
+    # RUSTSEC-2026-0459 — bundled SQLite < 3.54 in `libsqlite3-sys` (fixed in 0.39).
+    # Only present in Cargo.lock because sqlx 0.9 lists its sqlite driver there;
+    # we enable only the `postgres` feature, so `sqlx-sqlite`/`libsqlite3-sys`
+    # are never compiled (`cargo tree -i libsqlite3-sys` prints nothing).
+    # Re-check if the sqlite feature is ever enabled or sqlx moves to >= 0.39.
+    "RUSTSEC-2026-0459",
 ]
