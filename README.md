@@ -164,7 +164,13 @@ ghcr.io/lfdominguez/my-car-tracking-platform:latest
 | ▶️ Compose stack | `cp .env.example .env && docker compose up -d --build` |
 | 📥 Pull GHCR | `docker pull ghcr.io/lfdominguez/my-car-tracking-platform:latest` |
 
-App listens on **`:8080`**. Uploads persist on the `app-data` volume.
+App listens on **`:8080`**. Uploads persist on the `app-data` volume, the database on `pgdata-ha`.
+
+> ⚠️ **Upgrading a compose stack created before the `pgdata-ha` volume?** Older
+> `docker-compose.yml` files mounted the database volume where `timescaledb-ha` never
+> writes, so the data lived only inside the `db` container. After pulling, run
+> `scripts/backup.sh` and then `scripts/migrate-pgdata.sh` **before** `docker compose up`.
+> A plain `up` recreates the container and deletes that data.
 
 <details>
 <summary>🔑 Minimal <code>docker run</code> (external Postgres)</summary>

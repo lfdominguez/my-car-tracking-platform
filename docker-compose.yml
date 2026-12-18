@@ -11,7 +11,12 @@ services:
     # ports:
     #   - "127.0.0.1:5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # timescaledb-ha keeps its cluster in PGDATA=/home/postgres/pgdata/data, not
+      # the stock /var/lib/postgresql/data. Upgrading a stack created before this
+      # mount existed: run scripts/migrate-pgdata.sh BEFORE `docker compose up`,
+      # or the data that lived only in the old container is lost.
+      - pgdata-ha:/home/postgres/pgdata
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER:-ctp}\" -d \"$${POSTGRES_DB:-car_tracking}\""]
       interval: 3s
@@ -52,5 +57,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  pgdata:
+  pgdata-ha:
   app-data:
