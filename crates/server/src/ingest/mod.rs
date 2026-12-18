@@ -514,6 +514,36 @@ async fn after_points_landed(state: &AppState, track_ids: &[Uuid]) {
     if finished.is_empty() {
         return;
     }
+    // A /stop that beat the queue drain set finished_at from the points uploaded so
+    // far; move it to the newest point so duration (and everything derived from it)
+    // covers the whole drive. Clamped to now, and never past the start of the car's
+    // next trip (a split or a new drive must not end up overlapping this one).
+    if let Err(e) = sqlx::query(
+        r#"
+        UPDATE tracks t
+        SET finished_at = LEAST(m.last, NOW())
+        FROM (
+            SELECT tp.track_id, MAX(tp.recorded_at) AS last
+            FROM track_points tp
+            JOIN tracks f ON f.id = tp.track_id
+            WHERE tp.track_id = ANY($1) AND tp.recorded_at > f.finished_at
+            GROUP BY tp.track_id
+        ) m
+        WHERE t.id = m.track_id
+          AND t.finished
+          AND NOT EXISTS (
+              SELECT 1 FROM tracks n
+              WHERE n.car_id = t.car_id AND n.id <> t.id
+                AND n.started_at > t.finished_at AND n.started_at <= m.last
+          )
+        "#,
+    )
+    .bind(&finished)
+    .execute(&state.pool)
+    .await
+    {
+        tracing::warn!(error = %e, "extending finished_at to late samples failed");
+    }
     if let Err(e) = crate::trips::stats::mark_stale(&state.pool, &finished).await {
         tracing::warn!(error = %e, "marking track stats stale failed");
     }
