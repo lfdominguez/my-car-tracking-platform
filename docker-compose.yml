@@ -29,8 +29,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # Loopback by default: put a TLS reverse proxy in front and set
+    # PUBLIC_BASE_URL=https://… . Exposing 8080 directly needs APP_BIND=0.0.0.0.
     ports:
-      - "8080:8080"
+      - "${APP_BIND:-127.0.0.1}:8080:8080"
     env_file:
       - .env
     environment:
