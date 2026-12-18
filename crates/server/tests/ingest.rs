@@ -418,6 +418,82 @@ async fn finished_track_late_samples_accepted_within_window() {
 }
 
 #[tokio::test]
+async fn late_samples_after_stop_extend_finished_at() {
+    let Some((base, client, token, car_id, pool)) = setup().await else {
+        eprintln!("skipping: DATABASE_URL not set or DB unavailable");
+        return;
+    };
+    let auth = format!("Basic {token}");
+    // Drove 10 minutes ago; /stop reaches the server while most samples are queued.
+    // Whole seconds, so the millisecond sample clock lines up with started_at exactly.
+    let started_at =
+        chrono::SubsecRound::trunc_subsecs(Utc::now() - chrono::Duration::minutes(10), 0);
+    let tracking_id = started_at.to_rfc3339();
+    let post = |path: &str, body: serde_json::Value| {
+        client
+            .post(format!("{base}{path}"))
+            .header("Authorization", &auth)
+            .json(&body)
+            .send()
+    };
+    let sample = |secs: i64| {
+        json!({
+            "tracking_id": tracking_id,
+            "recorded_at": started_at.timestamp_millis() + secs * 1000,
+            "lat": 48.1 + secs as f64 * 0.0001,
+            "lon": 11.5,
+            "acc": 3.0
+        })
+    };
+
+    assert!(
+        post("/api/track/start", json!({ "timestamp_start": started_at }))
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    let resp = post(
+        "/api/track/samples",
+        json!({ "samples": [sample(0), sample(1)] }),
+    )
+    .await
+    .unwrap();
+    assert!(resp.status().is_success());
+    assert!(
+        post("/api/track/stop", json!({ "id": tracking_id }))
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+
+    // The queue drains: the rest of the drive, up to 5 minutes in.
+    let resp = post(
+        "/api/track/samples",
+        json!({ "samples": [sample(120), sample(300)] }),
+    )
+    .await
+    .unwrap();
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["accepted"], 2, "{body}");
+
+    let (started, finished): (DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(
+        "SELECT started_at, finished_at FROM tracks WHERE car_id = $1 AND legacy_key = $2",
+    )
+    .bind(car_id)
+    .bind(started_at)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (finished - started).num_seconds(),
+        300,
+        "finished_at follows the newest point, not the one before /stop"
+    );
+}
+
+#[tokio::test]
 async fn finished_track_samples_far_outside_window_rejected() {
     let Some((base, client, token, _, _)) = setup().await else {
         eprintln!("skipping: DATABASE_URL not set or DB unavailable");
