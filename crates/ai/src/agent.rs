@@ -10,7 +10,7 @@ use tracing::{info, warn};
 use crate::context::TripAnalysisContext;
 use crate::error::AiError;
 use crate::openrouter::{OpenRouterClient, ToolCall};
-use crate::prompt::{SYSTEM_PREAMBLE, USER_TASK};
+use crate::prompt::{SYSTEM_PREAMBLE, user_task};
 use crate::report::AnalysisReport;
 use crate::tools::{
     CtxHandle, EmptyArgs, EvaluateMath, EvaluateMathArgs, GetEngineStats, GetFuelMixtureStats,
@@ -38,6 +38,7 @@ pub async fn analyze_trip(
         return Err(AiError::Agent("api key is empty".into()));
     }
 
+    let task = user_task(&ctx.overview.fuel_class, &ctx.overview.fuel_type);
     let handle = CtxHandle(Arc::new(ctx));
     let slot = ReportSlot(Arc::new(Mutex::new(None)));
     let tools = ToolBundle::new(handle, slot.clone());
@@ -47,7 +48,7 @@ pub async fn analyze_trip(
 
     let mut messages: Vec<Value> = vec![
         json!({ "role": "system", "content": SYSTEM_PREAMBLE }),
-        json!({ "role": "user", "content": USER_TASK }),
+        json!({ "role": "user", "content": task }),
     ];
 
     info!(%model, tools = tool_defs.len(), "starting openrouter trip analysis");
