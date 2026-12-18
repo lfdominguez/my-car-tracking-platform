@@ -204,6 +204,20 @@ pub struct Trip {
     pub start_place: Option<String>,
     #[serde(default)]
     pub end_place: Option<String>,
+    /// Battery figures, trip detail only and only for HYBRID / FULL_ELECTRIC.
+    #[serde(default)]
+    pub energy: Option<TripEnergy>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct TripEnergy {
+    pub soc_start_pct: Option<f64>,
+    pub soc_end_pct: Option<f64>,
+    /// Net battery energy (discharge − regeneration), kWh.
+    pub used_kwh: Option<f64>,
+    pub regen_kwh: Option<f64>,
+    /// Share of moving time with the engine off (hybrids), 0..1.
+    pub ev_share: Option<f64>,
 }
 
 impl Trip {

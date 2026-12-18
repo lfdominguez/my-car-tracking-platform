@@ -492,6 +492,12 @@ pub fn capacity_estimates(trips: &[BatteryTrip]) -> Vec<(NaiveDate, f64)> {
 }
 
 fn battery_sql() -> String {
+    battery_trips_sql("t.car_id = $1 AND t.finished ORDER BY t.started_at DESC LIMIT $2")
+}
+
+/// Per-trip battery figures; `tail` is the WHERE condition plus any ORDER/LIMIT.
+/// Shared with the trip detail page so both show the same numbers.
+pub(crate) fn battery_trips_sql(tail: &str) -> String {
     format!(
         r#"
             SELECT t.id AS track_id, t.started_at,
@@ -517,14 +523,16 @@ fn battery_sql() -> String {
                            COALESCE(vehicle_speed_kph, engine_vel) AS speed,
                            COALESCE(vehicle_engine_rpm, engine_rpm) AS rpm,
                            -- Seconds to the next sample, capped so gaps do not count.
-                           LEAST(EXTRACT(EPOCH FROM (LEAD(recorded_at) OVER (ORDER BY recorded_at)
-                                                     - recorded_at)), 5)::float8 AS dt
+                           -- NULL for the last sample: LEAST alone would turn it into 5.
+                           CASE WHEN LEAD(recorded_at) OVER w IS NOT NULL THEN
+                               LEAST(EXTRACT(EPOCH FROM (LEAD(recorded_at) OVER w
+                                                         - recorded_at)), 5)::float8
+                           END AS dt
                     FROM track_points WHERE track_id = t.id
+                    WINDOW w AS (ORDER BY recorded_at)
                 ) p
             ) e
-            WHERE t.car_id = $1 AND t.finished
-            ORDER BY t.started_at DESC
-            LIMIT $2
+            WHERE {tail}
             "#,
         stats_join = crate::trips::stats::stats_join("s"),
         lateral = crate::trips::stats::lateral("live", "AND s.track_id IS NULL"),

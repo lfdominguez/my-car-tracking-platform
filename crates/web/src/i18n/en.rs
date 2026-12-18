@@ -723,6 +723,8 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trip.avg_mpg", "Avg mpg"),
     ("trip.tank_gauge", "Tank gauge reads ~{v}"),
     ("trip.motion", "Motion"),
+    ("trip.energy", "Energy"),
+    ("trip.charged", "Charged"),
     ("trip.avg_speed", "Avg speed"),
     ("trip.max_speed", "Max speed"),
     ("trip.used", "Used"),

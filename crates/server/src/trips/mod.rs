@@ -588,6 +588,68 @@ pub struct TripDetailResponse {
     #[serde(flatten)]
     pub trip: TripSummary,
     pub traffic: Option<TrafficSummaryDto>,
+    /// HYBRID / FULL_ELECTRIC only.
+    pub energy: Option<TripEnergy>,
+}
+
+/// Battery side of a hybrid or electric trip (same figures as the car's battery page).
+#[derive(Debug, Serialize, PartialEq)]
+pub struct TripEnergy {
+    pub soc_start_pct: Option<f64>,
+    pub soc_end_pct: Option<f64>,
+    /// Net battery energy: ∫ discharge − regeneration; SoC drop × capacity when the
+    /// car reports no battery power.
+    pub used_kwh: Option<f64>,
+    pub regen_kwh: Option<f64>,
+    /// Share of moving time with the engine off. Hybrids only.
+    pub ev_share: Option<f64>,
+}
+
+impl TripEnergy {
+    fn from_battery(
+        b: crate::health::BatteryTrip,
+        capacity_kwh: Option<f64>,
+        hybrid: bool,
+    ) -> Self {
+        let used_kwh = match b.energy_out_kwh {
+            Some(out) => Some(out - b.energy_regen_kwh.unwrap_or(0.0)),
+            None => energy_from_soc_kwh(b.soc_start_pct, b.soc_end_pct, capacity_kwh),
+        };
+        TripEnergy {
+            soc_start_pct: b.soc_start_pct,
+            soc_end_pct: b.soc_end_pct,
+            used_kwh,
+            regen_kwh: b.energy_regen_kwh,
+            ev_share: b.ev_share.filter(|_| hybrid),
+        }
+    }
+}
+
+async fn trip_energy(
+    pool: &sqlx::PgPool,
+    id: Uuid,
+    fuel_class: &str,
+) -> AppResult<Option<TripEnergy>> {
+    let hybrid = fuel_class == "HYBRID";
+    if !hybrid && fuel_class != "FULL_ELECTRIC" {
+        return Ok(None);
+    }
+    let sql = crate::health::battery_trips_sql("t.id = $1");
+    let Some(b) = sqlx::query_as::<_, crate::health::BatteryTrip>(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let capacity_kwh: Option<f64> = sqlx::query_scalar(
+        "SELECT COALESCE(t.battery_capacity_kwh_snapshot, c.battery_capacity_kwh)
+         FROM tracks t JOIN cars c ON c.id = t.car_id WHERE t.id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
+    Ok(Some(TripEnergy::from_battery(b, capacity_kwh, hybrid)))
 }
 
 #[derive(Debug, Serialize)]
@@ -856,9 +918,12 @@ async fn get_trip(
         },
     );
 
+    let energy = trip_energy(&state.pool, id, &row.fuel_class_snapshot).await?;
+
     Ok(Json(TripDetailResponse {
         trip: apply_trip_summary_units(row, user.unit_system),
         traffic,
+        energy,
     }))
 }
 
@@ -1294,10 +1359,35 @@ async fn _unused() {
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_TRIP_LIST_LIMIT, MAX_TRIP_LIST_LIMIT, TripPoint, downsample_min_max,
+        DEFAULT_TRIP_LIST_LIMIT, MAX_TRIP_LIST_LIMIT, TripEnergy, TripPoint, downsample_min_max,
         is_stale_open_trip, trip_list_limit,
     };
     use chrono::{Duration, TimeZone, Utc};
+
+    fn battery(out: Option<f64>, regen: Option<f64>) -> crate::health::BatteryTrip {
+        crate::health::BatteryTrip {
+            track_id: uuid::Uuid::nil(),
+            started_at: Utc::now(),
+            distance_m: None,
+            soc_start_pct: Some(80.0),
+            soc_end_pct: Some(60.0),
+            energy_out_kwh: out,
+            energy_regen_kwh: regen,
+            avg_ambient_c: None,
+            ev_share: Some(0.4),
+        }
+    }
+
+    #[test]
+    fn trip_energy_is_net_of_regen_and_ev_share_is_hybrid_only() {
+        let hybrid = TripEnergy::from_battery(battery(Some(3.0), Some(0.5)), Some(10.0), true);
+        assert_eq!(hybrid.used_kwh, Some(2.5));
+        assert_eq!(hybrid.ev_share, Some(0.4));
+        // No battery power reported: SoC drop × capacity (20 % of 10 kWh).
+        let ev = TripEnergy::from_battery(battery(None, None), Some(10.0), false);
+        assert_eq!(ev.used_kwh, Some(2.0));
+        assert_eq!(ev.ev_share, None);
+    }
 
     #[test]
     fn trip_list_limit_defaults_and_clamps() {

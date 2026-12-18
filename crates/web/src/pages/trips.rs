@@ -1071,6 +1071,35 @@ pub fn TripsPage() -> impl IntoView {
 /// The tooltip is real text shown on hover *and* keyboard focus (a `title`
 /// attribute is neither), and the value points at it with `aria-describedby`, so a
 /// screen reader announces the explanation with the number it qualifies.
+/// Rows of the trip's Energy panel; EV share only when the server sent one (hybrids).
+fn energy_rows(e: &crate::api::TripEnergy) -> Vec<(&'static str, String)> {
+    let pct = |v: Option<f64>| v.map(|v| format!("{}%", num(v, 0)));
+    let kwh = |v: Option<f64>| v.map(|v| format!("{} kWh", num(v, 2)));
+    let soc = match (pct(e.soc_start_pct), pct(e.soc_end_pct)) {
+        (Some(a), Some(b)) => format!("{a} → {b}"),
+        (a, b) => a.or(b).unwrap_or_else(|| "—".into()),
+    };
+    let mut rows = vec![
+        ("health.soc", soc),
+        // A hybrid's engine can leave the battery fuller than it started.
+        match e.used_kwh {
+            Some(v) if v < 0.0 => ("trip.charged", kwh(Some(-v)).unwrap_or_default()),
+            v => ("trip.used", kwh(v).unwrap_or_else(|| "—".into())),
+        },
+        (
+            "health.regen",
+            kwh(e.regen_kwh).unwrap_or_else(|| "—".into()),
+        ),
+    ];
+    if let Some(share) = e.ev_share {
+        rows.push((
+            "health.ev_share",
+            pct(Some(share * 100.0)).unwrap_or_default(),
+        ));
+    }
+    rows
+}
+
 #[component]
 fn StatRow(
     /// i18n key of the label.
@@ -1503,6 +1532,9 @@ pub fn TripDetailPage() -> impl IntoView {
                         let fuel_hint = t
                             .fuel_from_level_l
                             .map(|lvl| tf("trip.tank_gauge", &[("v", &fmt_fuel(Some(lvl), &p))]));
+                        // An electric trip is kWh and SoC, never liters.
+                        let liquid_fuel = t.fuel_class_snapshot != "FULL_ELECTRIC";
+                        let energy = t.energy.as_ref().map(energy_rows);
                         view! {
                             <div class="stat-panel-grid">
                                 <section class="stat-panel">
@@ -1517,18 +1549,34 @@ pub fn TripDetailPage() -> impl IntoView {
                                         <StatRow label="trip.max_speed" value=fmt_speed(t.max_speed_kph, &p) />
                                     </dl>
                                 </section>
-                                <section class="stat-panel">
-                                    <h2 class="stat-panel-title">
-                                        <Icon name="gas-pump" size=IconSize::Sm color=IconColor::Accent />
-                                        {tr!("common.fuel")}
-                                    </h2>
-                                    <dl class="stat-rows">
-                                        <StatRow label="trip.used" value=fmt_fuel(t.fuel_used_l, &p) hint=fuel_hint />
-                                        <StatRow label="garage.type" value=t.fuel_type_snapshot.clone() />
-                                        <StatRow label=econ_label value=l100 hint=econ_hint />
-                                        <StatRow label="trip.while_moving" value=l100_moving hint=econ_moving_hint />
-                                    </dl>
-                                </section>
+                                {liquid_fuel.then(|| view! {
+                                    <section class="stat-panel">
+                                        <h2 class="stat-panel-title">
+                                            <Icon name="gas-pump" size=IconSize::Sm color=IconColor::Accent />
+                                            {tr!("common.fuel")}
+                                        </h2>
+                                        <dl class="stat-rows">
+                                            <StatRow label="trip.used" value=fmt_fuel(t.fuel_used_l, &p) hint=fuel_hint />
+                                            <StatRow label="garage.type" value=t.fuel_type_snapshot.clone() />
+                                            <StatRow label=econ_label value=l100 hint=econ_hint />
+                                            <StatRow label="trip.while_moving" value=l100_moving hint=econ_moving_hint />
+                                        </dl>
+                                    </section>
+                                })}
+                                {energy.map(|rows| view! {
+                                    <section class="stat-panel">
+                                        <h2 class="stat-panel-title">
+                                            <Icon name="battery-full" size=IconSize::Sm color=IconColor::Accent />
+                                            {tr!("trip.energy")}
+                                        </h2>
+                                        <dl class="stat-rows">
+                                            {rows
+                                                .into_iter()
+                                                .map(|(label, value)| view! { <StatRow label=label value=value /> })
+                                                .collect_view()}
+                                        </dl>
+                                    </section>
+                                })}
                             </div>
                         }
                     }
@@ -2740,6 +2788,42 @@ mod tests {
             "El análisis falló."
         );
         assert!(sanitize_analysis_ui_error(&"x".repeat(500)).ends_with('…'));
+    }
+
+    #[test]
+    fn energy_panel_rows() {
+        let hybrid = crate::api::TripEnergy {
+            soc_start_pct: Some(80.0),
+            soc_end_pct: Some(71.0),
+            used_kwh: Some(1.234),
+            regen_kwh: None,
+            ev_share: Some(0.556),
+        };
+        let rows = crate::i18n::with_locale(crate::i18n::Locale::En, || energy_rows(&hybrid));
+        assert_eq!(
+            rows,
+            vec![
+                ("health.soc", "80% → 71%".to_string()),
+                ("trip.used", "1.23 kWh".to_string()),
+                ("health.regen", "—".to_string()),
+                ("health.ev_share", "56%".to_string()),
+            ]
+        );
+        let ev = crate::api::TripEnergy {
+            ev_share: None,
+            ..hybrid
+        };
+        assert_eq!(
+            energy_rows(&ev).len(),
+            3,
+            "no EV share row for an electric trip"
+        );
+        let charged = crate::api::TripEnergy {
+            used_kwh: Some(-0.5),
+            ..ev
+        };
+        let rows = crate::i18n::with_locale(crate::i18n::Locale::En, || energy_rows(&charged));
+        assert_eq!(rows[1], ("trip.charged", "0.50 kWh".to_string()));
     }
 
     #[test]
