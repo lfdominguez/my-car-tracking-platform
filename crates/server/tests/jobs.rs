@@ -246,6 +246,50 @@ async fn overlapping_route_runs_share_one_corridor() {
 }
 
 #[tokio::test]
+async fn route_job_on_a_locked_car_rechecks_instead_of_waiting() {
+    let Some(base) = start_server().await else {
+        eprintln!("skipping: DATABASE_URL not set or DB unavailable");
+        return;
+    };
+    let owner = login(&base).await;
+    let car_id = create_car(&base, &owner).await;
+    let pool = pool().await;
+    let ctx = job_ctx(&pool);
+    let track = seed_drive(&pool, &car_id, Utc::now() - chrono::Duration::hours(2)).await;
+
+    // Another run holds the car (as an inline recompute would).
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('route_opt:' || $1::text))")
+        .bind(&car_id)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+
+    jobs::enqueue(&pool, &[track], JobKind::RouteOpt, chrono::Duration::zero())
+        .await
+        .unwrap();
+    // A waiting worker would hang here (and, ten at a time, starve the pool).
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        jobs::run_due_for(&ctx, &[track]),
+    )
+    .await
+    .expect("the route job must not wait for the car lock")
+    .unwrap();
+    let (status, attempts, err, delayed) = job_row(&pool, track, "route_opt").await;
+    assert_eq!(status, "queued", "a busy car is retried");
+    assert_eq!(attempts, 0, "busy is not a failure");
+    assert!(err.is_none());
+    assert!(delayed, "it rechecks later rather than spinning");
+
+    holder.commit().await.unwrap();
+    let keyring = server::crypto::KeyRing::from_config("test-secrets-key".into(), None, 2);
+    server::route_opt::try_process_finished_track(&pool, &keyring, track)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn route_buckets_use_the_owner_timezone() {
     let Some(base) = start_server().await else {
         return;

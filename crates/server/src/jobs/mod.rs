@@ -32,6 +32,9 @@ const LOCK_SECS: f64 = 15.0 * 60.0;
 const MAX_ATTEMPTS: i32 = 5;
 /// Delay before re-checking a trip that is still empty inside the grace window.
 const EMPTY_RECHECK: chrono::Duration = chrono::Duration::hours(1);
+/// A route job whose car is locked by another run waits this long, without
+/// spending an attempt, instead of holding a pool connection while it waits.
+const ROUTE_BUSY_RECHECK: chrono::Duration = chrono::Duration::seconds(10);
 /// Debounce after late samples land on a finished trip: a draining phone queue
 /// usually arrives as several batches, so wait for it to settle before re-running
 /// the post-finish work on the now-complete trip.
@@ -274,9 +277,11 @@ async fn run_one(ctx: &JobCtx, track_id: Uuid, kind: JobKind) -> Outcome {
         },
         JobKind::RouteOpt => {
             use crate::route_opt::JobError;
-            match crate::route_opt::process_finished_track(&ctx.pool, &ctx.keyring, track_id).await
+            match crate::route_opt::try_process_finished_track(&ctx.pool, &ctx.keyring, track_id)
+                .await
             {
                 Ok(()) | Err(JobError::Skipped(_)) | Err(JobError::NotFound) => Outcome::Done,
+                Err(JobError::Busy) => Outcome::RecheckAt(Utc::now() + ROUTE_BUSY_RECHECK),
                 Err(e) => Outcome::Failed(e.to_string()),
             }
         }

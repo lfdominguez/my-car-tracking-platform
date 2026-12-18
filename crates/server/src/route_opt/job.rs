@@ -35,6 +35,8 @@ pub enum JobError {
     Crypto(String),
     #[error("ors: {0}")]
     Ors(String),
+    #[error("another route run holds this car")]
+    Busy,
 }
 
 /// Recount corridor/variant `trip_count` from assignments.
@@ -154,10 +156,32 @@ pub async fn clear_track_route_assignments(pool: &PgPool, track_id: Uuid) -> Res
     Ok(())
 }
 
+/// Waits for the car's lock. For callers that run one track at a time (recompute).
 pub async fn process_finished_track(
     pool: &PgPool,
     keyring: &KeyRing,
     track_id: Uuid,
+) -> Result<(), JobError> {
+    run_with_car_lock(pool, keyring, track_id, true).await
+}
+
+/// Returns [`JobError::Busy`] instead of waiting when another run holds the car.
+/// The job worker runs many jobs at once on a pool of the same size: a waiter
+/// holds its lock connection while the holder needs further ones, so blocking
+/// here can starve the whole pool (ingest included).
+pub async fn try_process_finished_track(
+    pool: &PgPool,
+    keyring: &KeyRing,
+    track_id: Uuid,
+) -> Result<(), JobError> {
+    run_with_car_lock(pool, keyring, track_id, false).await
+}
+
+async fn run_with_car_lock(
+    pool: &PgPool,
+    keyring: &KeyRing,
+    track_id: Uuid,
+    wait: bool,
 ) -> Result<(), JobError> {
     let car_id: Uuid = sqlx::query_scalar("SELECT car_id FROM tracks WHERE id = $1")
         .bind(track_id)
@@ -173,10 +197,22 @@ pub async fn process_finished_track(
     // A run interrupted between clearing and re-writing a track's assignments is
     // repaired by the job queue retrying it.
     let mut lock = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('route_opt:' || $1::text))")
+    if wait {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('route_opt:' || $1::text))")
+            .bind(car_id)
+            .execute(&mut *lock)
+            .await?;
+    } else {
+        let got: bool = sqlx::query_scalar(
+            "SELECT pg_try_advisory_xact_lock(hashtext('route_opt:' || $1::text))",
+        )
         .bind(car_id)
-        .execute(&mut *lock)
+        .fetch_one(&mut *lock)
         .await?;
+        if !got {
+            return Err(JobError::Busy);
+        }
+    }
     let result = process_finished_track_locked(pool, keyring, track_id).await;
     lock.commit().await?;
     result
