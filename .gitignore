@@ -13,8 +13,9 @@ worktrees/
 
 # Local agent / planning (not for public repo)
 .junie/
-docs/
+# docs/ is the public platform documentation; plans and reviews stay local.
 docs/plans/
+docs/reviews/
 *.md.bak
 
 # Agent/local noise
