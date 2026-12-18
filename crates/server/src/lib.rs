@@ -37,6 +37,7 @@ pub mod web;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware as axum_mw;
+use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
@@ -106,6 +107,10 @@ pub fn build_router(state: AppState, _upload_dir: std::path::PathBuf) -> Router 
             state.clone(),
             rate_limit_middleware,
         ))
+        // A handler panic would otherwise kill the connection: the browser sees a
+        // transport failure ("Can't reach the server") for every request on it.
+        // This logs the panic and answers 500 instead.
+        .layer(CatchPanicLayer::new())
         .layer(TraceLayer::new_for_http())
         .layer(nosniff)
         .layer(referrer)

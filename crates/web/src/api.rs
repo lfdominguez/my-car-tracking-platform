@@ -516,12 +516,22 @@ async fn check(resp: gloo_net::http::Response) -> Result<gloo_net::http::Respons
     Ok(resp)
 }
 
-async fn send_json<T: DeserializeOwned>(builder: RequestBuilder) -> Result<T, ApiError> {
-    let resp = builder
-        .credentials(web_sys::RequestCredentials::Include)
-        .send()
-        .await
-        .map_err(network_error)?;
+/// GET `url` as JSON. A transport failure (no HTTP status at all) is retried
+/// once after a short pause: a connection that died while the tab slept, the
+/// network switched or a proxy recycled it fails every request riding on it, and
+/// a fresh one usually works. GETs are idempotent, so the retry is safe.
+async fn get_json<T: DeserializeOwned>(url: &str) -> Result<T, ApiError> {
+    let resp = match with_creds(Request::get(url)).send().await {
+        Ok(resp) => resp,
+        Err(first) => {
+            web_sys::console::warn_1(&format!("GET {url} failed, retrying: {first}").into());
+            gloo_timers::future::TimeoutFuture::new(400).await;
+            with_creds(Request::get(url))
+                .send()
+                .await
+                .map_err(network_error)?
+        }
+    };
     check(resp).await?.json::<T>().await.map_err(decode_error)
 }
 
@@ -554,7 +564,7 @@ async fn send_no_content(builder: RequestBuilder) -> Result<(), ApiError> {
 }
 
 pub async fn get_me() -> Result<Me, ApiError> {
-    send_json(Request::get("/api/me")).await
+    get_json("/api/me").await
 }
 
 pub async fn update_me_unit_system(unit_system: &str) -> Result<Me, ApiError> {
@@ -594,7 +604,7 @@ pub async fn revoke_mcp_token() -> Result<(), ApiError> {
 }
 
 pub async fn fetch_trip_analysis(id: &str) -> Result<TripAnalysis, ApiError> {
-    send_json(Request::get(&format!("/api/trips/{id}/analysis"))).await
+    get_json(&format!("/api/trips/{id}/analysis")).await
 }
 
 pub async fn start_trip_analysis(id: &str) -> Result<AnalyzeAccepted, ApiError> {
@@ -620,7 +630,7 @@ pub async fn cancel_chat_message(message_id: &str) -> Result<(), ApiError> {
 }
 
 pub async fn get_public_config() -> Result<PublicConfig, ApiError> {
-    send_json(Request::get("/api/public-config")).await
+    get_json("/api/public-config").await
 }
 
 /// Totals and car cards, limited to `car_id` when given.
@@ -629,15 +639,15 @@ pub async fn get_dashboard(car_id: Option<&str>) -> Result<DashboardSummary, Api
         Some(id) => format!("/api/dashboard/summary?car_id={id}"),
         None => "/api/dashboard/summary".to_string(),
     };
-    send_json(Request::get(&url)).await
+    get_json(&url).await
 }
 
 pub async fn list_cars() -> Result<Vec<Car>, ApiError> {
-    send_json(Request::get("/api/cars")).await
+    get_json("/api/cars").await
 }
 
 pub async fn get_car(id: &str) -> Result<Car, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{id}"))).await
+    get_json(&format!("/api/cars/{id}")).await
 }
 
 pub async fn create_car(body: &serde_json::Value) -> Result<Car, ApiError> {
@@ -739,11 +749,11 @@ pub fn urlencoding_trip_query(raw: &str) -> String {
 
 pub async fn list_trips(opts: TripListOpts) -> Result<Vec<Trip>, ApiError> {
     let url = build_trips_list_url(&opts);
-    send_json(Request::get(&url)).await
+    get_json(&url).await
 }
 
 pub async fn get_trip(id: &str) -> Result<Trip, ApiError> {
-    send_json(Request::get(&format!("/api/trips/{id}"))).await
+    get_json(&format!("/api/trips/{id}")).await
 }
 
 pub async fn finish_trip(id: &str) -> Result<Trip, ApiError> {
@@ -798,7 +808,7 @@ pub async fn trip_points(id: &str, max_points: Option<usize>) -> Result<Vec<Trip
         Some(n) => format!("/api/trips/{id}/points?max_points={n}"),
         None => format!("/api/trips/{id}/points"),
     };
-    send_json(Request::get(&url)).await
+    get_json(&url).await
 }
 
 /// Edit a trip's purpose (`business` / `personal` / `""` to clear), notes and tags.
@@ -825,7 +835,7 @@ pub async fn split_trip(id: &str, at: &str) -> Result<Trip, ApiError> {
 }
 
 pub async fn trip_traffic_frames(id: &str) -> Result<Vec<TripTrafficFrame>, ApiError> {
-    send_json(Request::get(&format!("/api/trips/{id}/traffic/frames"))).await
+    get_json(&format!("/api/trips/{id}/traffic/frames")).await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -843,11 +853,11 @@ pub async fn start_trip_traffic_analyze(id: &str) -> Result<TrafficAnalyzeAccept
 }
 
 pub async fn trip_map(id: &str) -> Result<serde_json::Value, ApiError> {
-    send_json(Request::get(&format!("/api/trips/{id}/map"))).await
+    get_json(&format!("/api/trips/{id}/map")).await
 }
 
 pub async fn list_devices(car_id: &str) -> Result<Vec<Device>, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/devices"))).await
+    get_json(&format!("/api/cars/{car_id}/devices")).await
 }
 
 pub async fn create_device(car_id: &str, name: &str) -> Result<CreateDeviceResponse, ApiError> {
@@ -937,7 +947,7 @@ pub fn provisioning_payload_json(token: &str, car: &Car) -> Result<String, ApiEr
 }
 
 pub async fn list_shares(car_id: &str) -> Result<Vec<Share>, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/shares"))).await
+    get_json(&format!("/api/cars/{car_id}/shares")).await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1076,24 +1086,15 @@ pub struct RouteRecomputeResponse {
 }
 
 pub async fn route_opt_summary(car_id: &str) -> Result<RouteOptSummary, ApiError> {
-    send_json(Request::get(&format!(
-        "/api/route-optimization/summary?car_id={car_id}"
-    )))
-    .await
+    get_json(&format!("/api/route-optimization/summary?car_id={car_id}")).await
 }
 
 pub async fn route_opt_corridor(id: &str) -> Result<RouteCorridorDetail, ApiError> {
-    send_json(Request::get(&format!(
-        "/api/route-optimization/corridors/{id}"
-    )))
-    .await
+    get_json(&format!("/api/route-optimization/corridors/{id}")).await
 }
 
 pub async fn route_opt_corridor_map(id: &str) -> Result<serde_json::Value, ApiError> {
-    send_json(Request::get(&format!(
-        "/api/route-optimization/corridors/{id}/map"
-    )))
-    .await
+    get_json(&format!("/api/route-optimization/corridors/{id}/map")).await
 }
 
 pub async fn route_opt_recompute(car_id: &str) -> Result<RouteRecomputeResponse, ApiError> {
@@ -1119,7 +1120,7 @@ pub async fn logout() -> Result<(), ApiError> {
 }
 
 pub async fn get_sessions() -> Result<Vec<SessionInfo>, ApiError> {
-    send_json(Request::get("/api/me/sessions")).await
+    get_json("/api/me/sessions").await
 }
 
 pub async fn revoke_session(id: &str) -> Result<(), ApiError> {
@@ -1160,7 +1161,7 @@ pub async fn get_audit(limit: Option<i64>) -> Result<Vec<AuditEvent>, ApiError> 
         Some(n) => format!("/api/me/audit?limit={n}"),
         None => "/api/me/audit".into(),
     };
-    send_json(Request::get(&url)).await
+    get_json(&url).await
 }
 
 // --- chat with my car data -------------------------------------------------
@@ -1227,7 +1228,7 @@ pub struct ChatMessageAccepted {
 }
 
 pub async fn list_chat_conversations() -> Result<Vec<ChatConversation>, ApiError> {
-    send_json(Request::get("/api/chat/conversations")).await
+    get_json("/api/chat/conversations").await
 }
 
 pub async fn create_chat_conversation(car_id: Option<&str>) -> Result<ChatConversation, ApiError> {
@@ -1240,7 +1241,7 @@ pub async fn create_chat_conversation(car_id: Option<&str>) -> Result<ChatConver
 }
 
 pub async fn get_chat_conversation(id: &str) -> Result<ChatConversationDetail, ApiError> {
-    send_json(Request::get(&format!("/api/chat/conversations/{id}"))).await
+    get_json(&format!("/api/chat/conversations/{id}")).await
 }
 
 pub async fn delete_chat_conversation(id: &str) -> Result<(), ApiError> {
@@ -1379,10 +1380,7 @@ pub struct FuelSummary {
 }
 
 pub async fn list_maintenance_items(car_id: &str) -> Result<Vec<MaintenanceItem>, ApiError> {
-    send_json(Request::get(&format!(
-        "/api/cars/{car_id}/maintenance/items"
-    )))
-    .await
+    get_json(&format!("/api/cars/{car_id}/maintenance/items")).await
 }
 
 pub async fn create_maintenance_item(
@@ -1416,7 +1414,7 @@ pub async fn delete_maintenance_item(car_id: &str, item_id: &str) -> Result<(), 
 }
 
 pub async fn list_maintenance_log(car_id: &str) -> Result<Vec<MaintenanceLogEntry>, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/maintenance/log"))).await
+    get_json(&format!("/api/cars/{car_id}/maintenance/log")).await
 }
 
 pub async fn create_maintenance_log(
@@ -1438,7 +1436,7 @@ pub async fn delete_maintenance_log(car_id: &str, entry_id: &str) -> Result<(), 
 }
 
 pub async fn maintenance_due(car_id: &str) -> Result<DueResponse, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/maintenance/due"))).await
+    get_json(&format!("/api/cars/{car_id}/maintenance/due")).await
 }
 
 pub async fn add_odometer(car_id: &str, odometer_km: f64) -> Result<OdometerReading, ApiError> {
@@ -1451,7 +1449,7 @@ pub async fn add_odometer(car_id: &str, odometer_km: f64) -> Result<OdometerRead
 }
 
 pub async fn list_fuel_log(car_id: &str) -> Result<Vec<FuelEntry>, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/fuel-log"))).await
+    get_json(&format!("/api/cars/{car_id}/fuel-log")).await
 }
 
 pub async fn create_fuel_entry(
@@ -1469,10 +1467,7 @@ pub async fn delete_fuel_entry(car_id: &str, entry_id: &str) -> Result<(), ApiEr
 }
 
 pub async fn fuel_summary(car_id: &str) -> Result<FuelSummary, ApiError> {
-    send_json(Request::get(&format!(
-        "/api/cars/{car_id}/fuel-log/summary"
-    )))
-    .await
+    get_json(&format!("/api/cars/{car_id}/fuel-log/summary")).await
 }
 
 // --- live positions (#108) --------------------------------------------------
@@ -1495,7 +1490,7 @@ pub struct LivePosition {
 }
 
 pub async fn list_live_positions() -> Result<Vec<LivePosition>, ApiError> {
-    send_json(Request::get("/api/cars/live")).await
+    get_json("/api/cars/live").await
 }
 
 /// SSE feed of positions (`position` events) and `stale` hints to refetch.
@@ -1551,7 +1546,7 @@ pub async fn stats_periods(
     if let Some(t) = to.filter(|s| !s.is_empty()) {
         url.push_str(&format!("&to={}", urlencoding_trip_query(t)));
     }
-    send_json(Request::get(&url)).await
+    get_json(&url).await
 }
 
 // --- many trips on one map (#120) ------------------------------------------------
@@ -1591,7 +1586,7 @@ pub async fn trip_geometries(
     if let Some(t) = to.filter(|s| !s.is_empty()) {
         url.push_str(&format!("&to={}", urlencoding_trip_query(t)));
     }
-    send_json(Request::get(&url)).await
+    get_json(&url).await
 }
 
 // --- share invitations ----------------------------------------------------------
@@ -1617,7 +1612,7 @@ pub struct MyInvite {
 }
 
 pub async fn list_car_invites(car_id: &str) -> Result<Vec<CarInvite>, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/share-invites"))).await
+    get_json(&format!("/api/cars/{car_id}/share-invites")).await
 }
 
 pub async fn cancel_car_invite(car_id: &str, invite_id: &str) -> Result<(), ApiError> {
@@ -1628,7 +1623,7 @@ pub async fn cancel_car_invite(car_id: &str, invite_id: &str) -> Result<(), ApiE
 }
 
 pub async fn my_share_invites() -> Result<Vec<MyInvite>, ApiError> {
-    send_json(Request::get("/api/me/share-invites")).await
+    get_json("/api/me/share-invites").await
 }
 
 /// Accept an invitation; returns the car id now shared with the user.
@@ -1681,14 +1676,14 @@ pub async fn list_notifications(
     unread_only: bool,
     limit: i64,
 ) -> Result<Vec<NotificationItem>, ApiError> {
-    send_json(Request::get(&format!(
+    get_json(&format!(
         "/api/notifications?unread={unread_only}&limit={limit}"
-    )))
+    ))
     .await
 }
 
 pub async fn unread_notification_count() -> Result<i64, ApiError> {
-    let v: serde_json::Value = send_json(Request::get("/api/notifications/unread-count")).await?;
+    let v: serde_json::Value = get_json("/api/notifications/unread-count").await?;
     Ok(v.get("unread").and_then(|n| n.as_i64()).unwrap_or(0))
 }
 
@@ -1722,7 +1717,7 @@ pub struct PushConfig {
 }
 
 pub async fn push_config() -> Result<PushConfig, ApiError> {
-    let mut c: PushConfig = send_json(Request::get("/api/push/config")).await?;
+    let mut c: PushConfig = get_json("/api/push/config").await?;
     c.vapid_public_key = c.vapid_public_key.filter(|k| !k.is_empty());
     Ok(c)
 }
@@ -1759,7 +1754,7 @@ impl Default for NotificationPrefs {
 }
 
 pub async fn get_notification_prefs() -> Result<NotificationPrefs, ApiError> {
-    send_json(Request::get("/api/me/notification-prefs")).await
+    get_json("/api/me/notification-prefs").await
 }
 
 pub async fn put_notification_prefs(
@@ -1805,7 +1800,7 @@ pub struct AlertRule {
 }
 
 pub async fn list_alert_rules(car_id: &str) -> Result<Vec<AlertRule>, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/alert-rules"))).await
+    get_json(&format!("/api/cars/{car_id}/alert-rules")).await
 }
 
 /// Create or replace the rule of `kind` (one per kind and car).
@@ -1866,7 +1861,7 @@ pub struct GeofenceEvent {
 }
 
 pub async fn list_geofences() -> Result<Vec<Geofence>, ApiError> {
-    send_json(Request::get("/api/geofences")).await
+    get_json("/api/geofences").await
 }
 
 /// `body`: `{name, car_id?, notify, center_lat, center_lon, radius_m}` or
@@ -1884,7 +1879,7 @@ pub async fn delete_geofence(id: &str) -> Result<(), ApiError> {
 }
 
 pub async fn geofence_events(id: &str) -> Result<Vec<GeofenceEvent>, ApiError> {
-    send_json(Request::get(&format!("/api/geofences/{id}/events"))).await
+    get_json(&format!("/api/geofences/{id}/events")).await
 }
 
 // --- driving score & speeding (#124, #125) ---------------------------------------------
@@ -1938,20 +1933,17 @@ pub struct SpeedingReport {
 }
 
 pub async fn trip_score(id: &str) -> Result<TripScore, ApiError> {
-    send_json(Request::get(&format!("/api/trips/{id}/score"))).await
+    get_json(&format!("/api/trips/{id}/score")).await
 }
 
 pub async fn car_weekly_scores(car_id: &str, weeks: u32) -> Result<Vec<WeekScore>, ApiError> {
-    send_json(Request::get(&format!(
-        "/api/cars/{car_id}/score?weeks={weeks}"
-    )))
-    .await
+    get_json(&format!("/api/cars/{car_id}/score?weeks={weeks}")).await
 }
 
 pub async fn trip_speeding(id: &str, tolerance_pct: u32) -> Result<SpeedingReport, ApiError> {
-    send_json(Request::get(&format!(
+    get_json(&format!(
         "/api/trips/{id}/speeding?tolerance_pct={tolerance_pct}"
-    )))
+    ))
     .await
 }
 
@@ -2006,7 +1998,7 @@ pub struct BatteryReport {
 }
 
 pub async fn list_dtcs(car_id: &str) -> Result<Vec<Dtc>, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/dtcs"))).await
+    get_json(&format!("/api/cars/{car_id}/dtcs")).await
 }
 
 pub async fn dismiss_dtc(car_id: &str, code: &str) -> Result<(), ApiError> {
@@ -2022,11 +2014,11 @@ pub async fn dismiss_dtc(car_id: &str, code: &str) -> Result<(), ApiError> {
 }
 
 pub async fn car_health(car_id: &str) -> Result<CarHealth, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/health"))).await
+    get_json(&format!("/api/cars/{car_id}/health")).await
 }
 
 pub async fn car_battery(car_id: &str) -> Result<BatteryReport, ApiError> {
-    send_json(Request::get(&format!("/api/cars/{car_id}/battery"))).await
+    get_json(&format!("/api/cars/{car_id}/battery")).await
 }
 
 // --- MCP tokens (many per user) ------------------------------------------------------
@@ -2054,7 +2046,7 @@ pub struct McpTokenIssued {
 }
 
 pub async fn list_mcp_tokens() -> Result<Vec<McpTokenRow>, ApiError> {
-    send_json(Request::get("/api/me/mcp-tokens")).await
+    get_json("/api/me/mcp-tokens").await
 }
 
 pub async fn create_mcp_token(
