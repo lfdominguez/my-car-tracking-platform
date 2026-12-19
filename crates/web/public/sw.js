@@ -7,7 +7,7 @@
  * activate-time prune below still evicts hashed assets the live index no longer
  * references. Bump SW_LOGIC_VERSION when changing this file's logic.
  */
-const SW_LOGIC_VERSION = 'v3';
+const SW_LOGIC_VERSION = 'v4';
 const BUILD_ID = '__CTP_BUILD_ID__';
 const CACHE_VERSION = `ctp-shell-${SW_LOGIC_VERSION}-${BUILD_ID}`;
 const SHELL_CACHE = CACHE_VERSION;
@@ -51,7 +51,9 @@ self.addEventListener('install', (event) => {
         cache
           .addAll(PRECACHE_URLS.map((u) => new Request(u, { cache: 'reload' })))
           .then(() => currentBundle())
-          .then((bundle) => cache.addAll(bundle))
+          // `reload`, not the HTTP cache: snippets keep their URL across builds,
+          // so the browser may hold a previous deploy's copy.
+          .then((bundle) => cache.addAll(bundle.map((u) => new Request(u, { cache: 'reload' }))))
           .catch(() => {})
       )
       .then(() => {
@@ -64,8 +66,9 @@ self.addEventListener('install', (event) => {
 
 /**
  * Trunk output names carry a content hash (`web-1a2b3c4d5e6f7a8b.js`, `..._bg.wasm`,
- * `style-<hash>.css`), and wasm-bindgen snippets live under a hashed directory
- * (`/snippets/web-<hash>/inline0.js`).
+ * `style-<hash>.css`). wasm-bindgen snippets (`/snippets/web-<hash>/inline0.js`)
+ * keep their path across builds (the hash is the crate's), but they are part of
+ * the build: precached per BUILD_ID, which the Trunk hook derives from them too.
  */
 function isHashedAsset(pathname) {
   return pathname.startsWith('/snippets/') || /-[0-9a-f]{12,}(_bg)?\.(js|wasm|css)$/.test(pathname);
@@ -210,7 +213,11 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         if (cached) return cached;
         try {
-          const response = await fetch(request);
+          // Snippets keep their URL across builds: revalidate instead of taking the
+          // browser's copy, which may be from an older deploy.
+          const response = url.pathname.startsWith('/snippets/')
+            ? await fetch(request, { cache: 'no-cache' })
+            : await fetch(request);
           if (response && response.ok) {
             cache.put(request, response.clone()).catch(() => {});
           }
