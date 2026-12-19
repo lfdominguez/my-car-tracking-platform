@@ -740,10 +740,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trips.more_about", "Más información sobre este valor"),
     // Trip detail
     ("trip.title", "Viaje"),
-    (
-        "trip.meta_line",
-        "{places}{status} · combustible {fuel} · {n} muestras",
-    ),
+    ("trip.meta_line", "{places}{status} · {n} muestras"),
     ("trip.loading_analytics", "Cargando la analítica del viaje…"),
     (
         "trip.confirm_finish",
@@ -752,6 +749,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trip.finishing", "Finalizando…"),
     ("trip.finish", "Finalizar viaje"),
     ("trip.all_trips", "Todos los viajes"),
+    ("trip.more_actions", "Más acciones"),
     (
         "trip.split_done",
         "Viaje dividido. Esta página muestra ahora la primera parte.",

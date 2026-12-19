@@ -1378,7 +1378,6 @@ pub fn TripDetailPage() -> impl IntoView {
                                         &[
                                             ("places", &places),
                                             ("status", &status),
-                                            ("fuel", &t.fuel_type_snapshot),
                                             ("n", &crate::i18n::int(t.point_count)),
                                         ],
                                     )
@@ -1394,6 +1393,19 @@ pub fn TripDetailPage() -> impl IntoView {
                                 })
                         }}
                     </p>
+                    // Purpose and tags at a glance; the form to change them is at the bottom.
+                    {move || {
+                        trip.get().and_then(|t| {
+                            let purpose = t.purpose.clone().unwrap_or_default();
+                            let label = purpose_label(&purpose);
+                            (label.is_some() || !t.tags.is_empty()).then(|| view! {
+                                <div class="trip-tags trip-header-tags">
+                                    {label.map(|l| view! { <span class=format!("pill pill-purpose is-{purpose}")>{l}</span> })}
+                                    {t.tags.iter().map(|tag| view! { <span class="tag-chip">{format!("#{tag}")}</span> }).collect_view()}
+                                </div>
+                            })
+                        })
+                    }}
                 </div>
                 <div class="trip-detail-actions">
                     <Show when=move || trip.get().map(|t| !t.finished).unwrap_or(false)>
@@ -1434,9 +1446,16 @@ pub fn TripDetailPage() -> impl IntoView {
                     <Show when=move || trip.with(|t| t.is_some())>
                         <TripExportMenu trip=trip />
                     </Show>
+                    // Destructive and rare: behind "⋯", not a peer of the everyday actions.
+                    <details class="export-menu trip-more-menu">
+                        <summary class="btn secondary sm" aria-label=tr!("trip.more_actions") title=tr!("trip.more_actions")>
+                            <Icon name="dots-three" size=IconSize::Sm />
+                        </summary>
+                        <div class="export-menu-list" role="menu">
                     <button
                         type="button"
-                        class="btn ghost sm err"
+                        class="export-menu-item is-danger"
+                        role="menuitem"
                         prop:disabled=move || deleting.get() || finishing.get() || trip.get().is_none()
                         on:click=move |_| {
                             let Some(t) = trip.get_untracked() else {
@@ -1469,6 +1488,8 @@ pub fn TripDetailPage() -> impl IntoView {
                             {move || if deleting.get() { i18n::t("common.deleting") } else { i18n::t("common.delete") }}
                         </span>
                     </button>
+                        </div>
+                    </details>
                     <A href="/app/trips">
                         <span class="btn">
                             <span class="icon-label">
@@ -1501,156 +1522,6 @@ pub fn TripDetailPage() -> impl IntoView {
                     </div>
                 </div>
             </Show>
-
-            <Show when=move || trip.get().is_some()>
-                {
-                    move || {
-                        let t = trip.get().expect("shown when some");
-                        let p = prefs.get();
-                        let econ_dist = t.economy_distance_m.or(t.distance_m);
-                        let l100 = fmt_economy(
-                            avg_economy(t.fuel_used_l, econ_dist, &p),
-                            &p,
-                        );
-                        let l100_moving = fmt_economy(
-                            avg_economy(t.fuel_used_moving_l, econ_dist, &p),
-                            &p,
-                        );
-                        let econ_hint = if t.economy_distance_m.is_some()
-                            && t.distance_m.is_some()
-                            && t.economy_distance_m != t.distance_m
-                        {
-                            Some(i18n::t("trip.hint_econ_odo").to_string())
-                        } else {
-                            Some(i18n::t("trip.hint_econ_gps").to_string())
-                        };
-                        let econ_moving_hint = Some(i18n::t("trip.hint_econ_moving").to_string());
-                        let econ_label: &'static str = match p.system {
-                            crate::units::UnitSystem::Metric => "trip.avg_l100",
-                            crate::units::UnitSystem::Us => "trip.avg_mpg",
-                        };
-                        let fuel_hint = t
-                            .fuel_from_level_l
-                            .map(|lvl| tf("trip.tank_gauge", &[("v", &fmt_fuel(Some(lvl), &p))]));
-                        // An electric trip is kWh and SoC, never liters.
-                        let liquid_fuel = t.fuel_class_snapshot != "FULL_ELECTRIC";
-                        let energy = t.energy.as_ref().map(energy_rows);
-                        view! {
-                            <div class="stat-panel-grid">
-                                <section class="stat-panel">
-                                    <h2 class="stat-panel-title">
-                                        <Icon name="speedometer" size=IconSize::Sm color=IconColor::Accent />
-                                        {tr!("trip.motion")}
-                                    </h2>
-                                    <dl class="stat-rows">
-                                        <StatRow label="common.distance" value=fmt_distance(t.distance_m, &p) />
-                                        <StatRow label="common.duration" value=fmt_duration(t.duration_s) />
-                                        <StatRow label="trip.avg_speed" value=fmt_speed(t.avg_speed_kph, &p) />
-                                        <StatRow label="trip.max_speed" value=fmt_speed(t.max_speed_kph, &p) />
-                                    </dl>
-                                </section>
-                                {liquid_fuel.then(|| view! {
-                                    <section class="stat-panel">
-                                        <h2 class="stat-panel-title">
-                                            <Icon name="gas-pump" size=IconSize::Sm color=IconColor::Accent />
-                                            {tr!("common.fuel")}
-                                        </h2>
-                                        <dl class="stat-rows">
-                                            <StatRow label="trip.used" value=fmt_fuel(t.fuel_used_l, &p) hint=fuel_hint />
-                                            <StatRow label="garage.type" value=t.fuel_type_snapshot.clone() />
-                                            <StatRow label=econ_label value=l100 hint=econ_hint />
-                                            <StatRow label="trip.while_moving" value=l100_moving hint=econ_moving_hint />
-                                        </dl>
-                                    </section>
-                                })}
-                                {energy.map(|rows| view! {
-                                    <section class="stat-panel">
-                                        <h2 class="stat-panel-title">
-                                            <Icon name="battery-full" size=IconSize::Sm color=IconColor::Accent />
-                                            {tr!("trip.energy")}
-                                        </h2>
-                                        <dl class="stat-rows">
-                                            {rows
-                                                .into_iter()
-                                                .map(|(label, value)| view! { <StatRow label=label value=value /> })
-                                                .collect_view()}
-                                        </dl>
-                                    </section>
-                                })}
-                            </div>
-                        }
-                    }
-                }
-            </Show>
-
-            <TripMetaEditor trip=trip can_edit=can_edit />
-
-            <TripDrivingCard trip=trip />
-
-    <Show when=move || {
-                let pts = points.get();
-                first_last(&pts, |pt| pt.odometer_value_km).is_some()
-                    || first_last(&pts, |pt| pt.engine_on_time).is_some()
-            }>
-                <div class="context-chip-row" aria-label=tr!("trip.context_counters")>
-                    <Show when=move || first_last(&points.get(), |pt| pt.odometer_value_km).is_some()>
-                        {
-                            move || {
-                                let p = prefs.get();
-                                let (start, end) = first_last(&points.get(), |pt| pt.odometer_value_km)
-                                    .expect("shown when some");
-                                let delta = end - start;
-                                let unit = p.labels.odometer;
-                                view! {
-                                    <div class="context-chip">
-                                        <span class="context-chip-label">
-                                            <Icon name="gauge" color=IconColor::Accent />
-                                            {tr!("common.odometer")}
-                                        </span>
-                                        <span class="context-chip-range">
-                                            <span class="context-chip-num">{fmt_odo_value(start, unit)}</span>
-                                            <span class="context-chip-arrow" aria-hidden="true">"→"</span>
-                                            <span class="context-chip-num">{fmt_odo_value(end, unit)}</span>
-                                        </span>
-                                        <span class="context-chip-delta">{format!("{}{} {unit}", if delta >= 0.0 { "+" } else { "" }, num(delta, 1))}</span>
-                                    </div>
-                                }
-                            }
-                        }
-                    </Show>
-                    <Show when=move || first_last(&points.get(), |pt| pt.engine_on_time).is_some()>
-                        {
-                            move || {
-                                let (start, end) = first_last(&points.get(), |pt| pt.engine_on_time)
-                                    .expect("shown when some");
-                                let delta = end - start;
-                                view! {
-                                    <div class="context-chip">
-                                        <span class="context-chip-label">
-                                            <Icon name="timer" color=IconColor::Accent />
-                                            {tr!("trip.engine_run")}
-                                        </span>
-                                        <span class="context-chip-range">
-                                            <span class="context-chip-num">{fmt_engine_on_seconds(start)}</span>
-                                            <span class="context-chip-arrow" aria-hidden="true">"→"</span>
-                                            <span class="context-chip-num">{fmt_engine_on_seconds(end)}</span>
-                                        </span>
-                                        <span class="context-chip-delta">{fmt_signed_duration(delta)}</span>
-                                    </div>
-                                }
-                            }
-                        }
-                    </Show>
-                </div>
-            </Show>
-
-
-            <TripAiPanel
-                trip_id=Signal::derive(move || params.with(|p| p.get("id").unwrap_or_default()))
-                analysis=analysis
-                analysis_busy=analysis_busy
-                analysis_err=analysis_err
-            />
 
             <div class="card route-card">
                 <div class="telemetry-section-head">
@@ -1761,6 +1632,143 @@ pub fn TripDetailPage() -> impl IntoView {
                 </div>
             </div>
 
+            <Show when=move || trip.get().is_some()>
+                {
+                    move || {
+                        let t = trip.get().expect("shown when some");
+                        let p = prefs.get();
+                        let econ_dist = t.economy_distance_m.or(t.distance_m);
+                        let l100 = fmt_economy(
+                            avg_economy(t.fuel_used_l, econ_dist, &p),
+                            &p,
+                        );
+                        let l100_moving = fmt_economy(
+                            avg_economy(t.fuel_used_moving_l, econ_dist, &p),
+                            &p,
+                        );
+                        let econ_hint = if t.economy_distance_m.is_some()
+                            && t.distance_m.is_some()
+                            && t.economy_distance_m != t.distance_m
+                        {
+                            Some(i18n::t("trip.hint_econ_odo").to_string())
+                        } else {
+                            Some(i18n::t("trip.hint_econ_gps").to_string())
+                        };
+                        let econ_moving_hint = Some(i18n::t("trip.hint_econ_moving").to_string());
+                        let econ_label: &'static str = match p.system {
+                            crate::units::UnitSystem::Metric => "trip.avg_l100",
+                            crate::units::UnitSystem::Us => "trip.avg_mpg",
+                        };
+                        let fuel_hint = t
+                            .fuel_from_level_l
+                            .map(|lvl| tf("trip.tank_gauge", &[("v", &fmt_fuel(Some(lvl), &p))]));
+                        // An electric trip is kWh and SoC, never liters.
+                        let liquid_fuel = t.fuel_class_snapshot != "FULL_ELECTRIC";
+                        let energy = t.energy.as_ref().map(energy_rows);
+                        view! {
+                            <div class="stat-panel-grid">
+                                <section class="stat-panel">
+                                    <h2 class="stat-panel-title">
+                                        <Icon name="speedometer" size=IconSize::Sm color=IconColor::Accent />
+                                        {tr!("trip.motion")}
+                                    </h2>
+                                    <dl class="stat-rows">
+                                        <StatRow label="common.distance" value=fmt_distance(t.distance_m, &p) />
+                                        <StatRow label="common.duration" value=fmt_duration(t.duration_s) />
+                                        <StatRow label="trip.avg_speed" value=fmt_speed(t.avg_speed_kph, &p) />
+                                        <StatRow label="trip.max_speed" value=fmt_speed(t.max_speed_kph, &p) />
+                                    </dl>
+                                </section>
+                                {liquid_fuel.then(|| view! {
+                                    <section class="stat-panel">
+                                        <h2 class="stat-panel-title">
+                                            <Icon name="gas-pump" size=IconSize::Sm color=IconColor::Accent />
+                                            {tr!("common.fuel")}
+                                        </h2>
+                                        <dl class="stat-rows">
+                                            <StatRow label="trip.used" value=fmt_fuel(t.fuel_used_l, &p) hint=fuel_hint />
+                                            <StatRow label="garage.type" value=t.fuel_type_snapshot.clone() />
+                                            <StatRow label=econ_label value=l100 hint=econ_hint />
+                                            <StatRow label="trip.while_moving" value=l100_moving hint=econ_moving_hint />
+                                        </dl>
+                                    </section>
+                                })}
+                                {energy.map(|rows| view! {
+                                    <section class="stat-panel">
+                                        <h2 class="stat-panel-title">
+                                            <Icon name="battery-full" size=IconSize::Sm color=IconColor::Accent />
+                                            {tr!("trip.energy")}
+                                        </h2>
+                                        <dl class="stat-rows">
+                                            {rows
+                                                .into_iter()
+                                                .map(|(label, value)| view! { <StatRow label=label value=value /> })
+                                                .collect_view()}
+                                        </dl>
+                                    </section>
+                                })}
+                            </div>
+                        }
+                    }
+                }
+            </Show>
+
+    <Show when=move || {
+                let pts = points.get();
+                first_last(&pts, |pt| pt.odometer_value_km).is_some()
+                    || first_last(&pts, |pt| pt.engine_on_time).is_some()
+            }>
+                <div class="context-chip-row" aria-label=tr!("trip.context_counters")>
+                    <Show when=move || first_last(&points.get(), |pt| pt.odometer_value_km).is_some()>
+                        {
+                            move || {
+                                let p = prefs.get();
+                                let (start, end) = first_last(&points.get(), |pt| pt.odometer_value_km)
+                                    .expect("shown when some");
+                                let delta = end - start;
+                                let unit = p.labels.odometer;
+                                view! {
+                                    <div class="context-chip">
+                                        <span class="context-chip-label">
+                                            <Icon name="gauge" color=IconColor::Accent />
+                                            {tr!("common.odometer")}
+                                        </span>
+                                        <span class="context-chip-range">
+                                            <span class="context-chip-num">{fmt_odo_value(start, unit)}</span>
+                                            <span class="context-chip-arrow" aria-hidden="true">"→"</span>
+                                            <span class="context-chip-num">{fmt_odo_value(end, unit)}</span>
+                                        </span>
+                                        <span class="context-chip-delta">{format!("{}{} {unit}", if delta >= 0.0 { "+" } else { "" }, num(delta, 1))}</span>
+                                    </div>
+                                }
+                            }
+                        }
+                    </Show>
+                    <Show when=move || first_last(&points.get(), |pt| pt.engine_on_time).is_some()>
+                        {
+                            move || {
+                                let (start, end) = first_last(&points.get(), |pt| pt.engine_on_time)
+                                    .expect("shown when some");
+                                let delta = end - start;
+                                view! {
+                                    <div class="context-chip">
+                                        <span class="context-chip-label">
+                                            <Icon name="timer" color=IconColor::Accent />
+                                            {tr!("trip.engine_run")}
+                                        </span>
+                                        <span class="context-chip-range">
+                                            <span class="context-chip-num">{fmt_engine_on_seconds(start)}</span>
+                                            <span class="context-chip-arrow" aria-hidden="true">"→"</span>
+                                            <span class="context-chip-num">{fmt_engine_on_seconds(end)}</span>
+                                        </span>
+                                        <span class="context-chip-delta">{fmt_signed_duration(delta)}</span>
+                                    </div>
+                                }
+                            }
+                        }
+                    </Show>
+                </div>
+            </Show>
 
 
             <div class="telemetry-block">
@@ -1785,6 +1793,17 @@ pub fn TripDetailPage() -> impl IntoView {
                     })
                 />
             </div>
+
+            <TripDrivingCard trip=trip />
+
+            <TripAiPanel
+                trip_id=Signal::derive(move || params.with(|p| p.get("id").unwrap_or_default()))
+                analysis=analysis
+                analysis_busy=analysis_busy
+                analysis_err=analysis_err
+            />
+
+            <TripMetaEditor trip=trip can_edit=can_edit />
         }
 }
 
