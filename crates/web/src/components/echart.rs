@@ -63,6 +63,11 @@ export function renderPlainChart(elId, optionJson, appTheme) {
     }
     __plainCharts.set(elId, entry);
   }
+  // ECharts' built-in 'dark' theme paints its own violet (#100C2A) background;
+  // the card behind the chart is the plot well.
+  if (option && typeof option === 'object' && option.backgroundColor === undefined) {
+    option.backgroundColor = 'transparent';
+  }
   entry.chart.setOption(option, { notMerge: true });
 }
 

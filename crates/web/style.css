@@ -4482,12 +4482,27 @@ button.tag-chip:hover { color: var(--accent); border-color: var(--color-border-a
 .danger-zone .field { margin-bottom: 0.75rem; }
 
 /* ---- Statistics (#116) ------------------------------------------------------ */
+/* Two columns at most: four charts make a 2 × 2 with no orphan; the optional
+   cost chart takes a full row. */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 1rem;
-  margin-top: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
 }
+@media (min-width: 900px) {
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats-grid > :nth-child(5) { grid-column: 1 / -1; }
+}
+.kpi-hairline-link {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+.kpi-hairline-link:hover { color: var(--color-accent-hover); text-decoration: underline; }
 .stats-grid > .card { margin-top: 0; }
 .stats-grid + .card { margin-top: 1.25rem; }
 .stats-chart-card { padding-bottom: 0.5rem; }

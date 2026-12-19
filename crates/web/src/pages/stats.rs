@@ -133,13 +133,14 @@ fn bar_option(
     values: Vec<f64>,
     name: &str,
     unit: &str,
-    color_idx: usize,
     decimals: usize,
 ) -> serde_json::Value {
     let ch = chart_chrome();
+    // Single-series charts always take series 1 (design-system 11-data-viz.md):
+    // a different hue per metric reads as a claim that the metrics differ in kind.
     let color = ch
         .series
-        .get(color_idx)
+        .first()
         .cloned()
         .unwrap_or_else(|| "#5a9aff".into());
     let rounded: Vec<f64> = values
@@ -286,7 +287,6 @@ pub fn StatsPage() -> impl IntoView {
                     r.iter().map(|x| distance_value(x.distance, &p)).collect(),
                     t("common.distance"),
                     p.labels.distance,
-                    0,
                     1,
                 ),
                 "trips" => bar_option(
@@ -294,7 +294,6 @@ pub fn StatsPage() -> impl IntoView {
                     r.iter().map(|x| x.trips as f64).collect(),
                     t("nav.trips"),
                     t("stats.trips_unit"),
-                    3,
                     0,
                 ),
                 "fuel" => bar_option(
@@ -302,16 +301,14 @@ pub fn StatsPage() -> impl IntoView {
                     r.iter().map(|x| x.fuel_used).collect(),
                     t("common.fuel"),
                     p.labels.fuel_volume,
-                    1,
                     2,
                 ),
-                "co2" => bar_option(&l, r.iter().map(|x| x.co2_kg).collect(), "CO₂", "kg", 4, 1),
+                "co2" => bar_option(&l, r.iter().map(|x| x.co2_kg).collect(), "CO₂", "kg", 1),
                 _ => bar_option(
                     &l,
                     r.iter().map(|x| x.fuel_cost.unwrap_or(0.0)).collect(),
                     t("stats.fuel_cost"),
                     t("stats.cost_unit"),
-                    5,
                     2,
                 ),
             })
@@ -407,22 +404,31 @@ pub fn StatsPage() -> impl IntoView {
                     (t("stats.driving_time"), fmt_hours(dur), "timer"),
                     (t("common.fuel"), format!("{} {}", num(fuel, 1), p.labels.fuel_volume), "gas-pump"),
                     ("CO₂", format!("{} kg", num(co2, 0)), "leaf"),
-                    (
-                        t("stats.est_fuel_cost"),
-                        cost.map(|c| num(c, 2)).unwrap_or_else(|| "—".into()),
-                        "coins",
-                    ),
+                    (t("stats.est_fuel_cost"), cost.map(|c| num(c, 2)).unwrap_or_default(), "coins"),
                 ];
+                // No price yet: say where one comes from instead of showing a dash.
+                let price_href = match car_id.get() {
+                    id if id.is_empty() => "/app/cars".to_string(),
+                    id => format!("/app/cars/{id}"),
+                };
                 tiles
                     .into_iter()
-                    .map(|(label, value, icon)| view! {
-                        <div class="kpi-hairline-item">
-                            <div class="kpi-hairline-head">
-                                <div class="stat-label">{label}</div>
-                                <Icon name=icon size=IconSize::Sm color=IconColor::Accent />
+                    .map(|(label, value, icon)| {
+                        let value = if value.is_empty() {
+                            view! { <a class="kpi-hairline-link" href=price_href.clone()>{tr!("stats.cost_add_price")}</a> }
+                                .into_any()
+                        } else {
+                            view! { <div class="stat-value">{value}</div> }.into_any()
+                        };
+                        view! {
+                            <div class="kpi-hairline-item">
+                                <div class="kpi-hairline-head">
+                                    <div class="stat-label">{label}</div>
+                                    <Icon name=icon size=IconSize::Sm color=IconColor::Accent />
+                                </div>
+                                {value}
                             </div>
-                            <div class="stat-value">{value}</div>
-                        </div>
+                        }
                     })
                     .collect_view()
             }}
