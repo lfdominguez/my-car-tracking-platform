@@ -1449,7 +1449,7 @@ pub fn TripDetailPage() -> impl IntoView {
                     // Destructive and rare: behind "⋯", not a peer of the everyday actions.
                     <details class="export-menu trip-more-menu">
                         <summary class="btn secondary sm" aria-label=tr!("trip.more_actions") title=tr!("trip.more_actions")>
-                            <Icon name="dots-three" size=IconSize::Sm />
+                            <Icon name="dots-three" size=IconSize::Md />
                         </summary>
                         <div class="export-menu-list" role="menu">
                     <button
