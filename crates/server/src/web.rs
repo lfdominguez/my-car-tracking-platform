@@ -77,13 +77,20 @@ async fn spa_fallback(dist: PathBuf, index: PathBuf, req: Request<Body>) -> Resp
 }
 
 /// `Cache-Control` for a static file that exists. Trunk names its outputs with a
-/// content hash (`web-<hash>_bg.wasm`, `style-<hash>.css`, `snippets/web-<hash>/…`),
-/// so those never change under the same URL. The service worker and manifest must
-/// be revalidated so updates are picked up; other files (vendor libraries, icons,
-/// fonts) are unhashed but rarely change.
+/// content hash (`web-<hash>_bg.wasm`, `style-<hash>.css`), so those never change
+/// under the same URL. wasm-bindgen snippets do: `snippets/web-<hash>/inline0.js`
+/// hashes the crate, not the file, so the path survives edits to the inline JS
+/// and an immutable copy would outlive the deploy that changed it. Snippets, the
+/// service worker and the manifest are revalidated; other files (vendor
+/// libraries, icons, fonts) are unhashed but rarely change.
 fn cache_policy(path: &str) -> &'static str {
     let name = path.rsplit('/').next().unwrap_or(path);
-    if path == "/" || !name.contains('.') || name == "sw.js" || name.ends_with(".webmanifest") {
+    if path == "/"
+        || !name.contains('.')
+        || name == "sw.js"
+        || name.ends_with(".webmanifest")
+        || path.starts_with("/snippets/")
+    {
         return "no-cache";
     }
     let stem = name
@@ -91,10 +98,9 @@ fn cache_policy(path: &str) -> &'static str {
         .next()
         .unwrap_or(name)
         .trim_end_matches("_bg");
-    let hashed = path.starts_with("/snippets/")
-        || stem.rsplit_once('-').is_some_and(|(_, h)| {
-            (15..=16).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
-        });
+    let hashed = stem.rsplit_once('-').is_some_and(|(_, h)| {
+        (15..=16).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
+    });
     if hashed {
         "public, max-age=31536000, immutable"
     } else {
@@ -114,11 +120,17 @@ mod tests {
             "/web-115e82113aa8ed0d.js",
             "/style-55fbc87e467f7620.css",
             "/tokens-bb9f095336dee15.css",
-            "/snippets/web-67aca56aae793faf/inline0.js",
         ] {
             assert_eq!(cache_policy(p), immutable, "{p}");
         }
-        for p in ["/", "/app/trips", "/sw.js", "/manifest.webmanifest"] {
+        for p in [
+            "/",
+            "/app/trips",
+            "/sw.js",
+            "/manifest.webmanifest",
+            // Same path across builds: the hash is the crate's, not the file's.
+            "/snippets/web-67aca56aae793faf/inline0.js",
+        ] {
             assert_eq!(cache_policy(p), "no-cache", "{p}");
         }
         for p in [
