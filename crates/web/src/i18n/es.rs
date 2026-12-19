@@ -696,6 +696,16 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trips.count_label.other", "{n} viajes · {label}"),
     ("trips.shown_of", "{shown} de {total} · {label}"),
     ("trips.selected_trips", "Viajes seleccionados"),
+    ("trips.trip", "Viaje"),
+    ("trips.status", "Estado"),
+    (
+        "trips.confirm_delete_selected.one",
+        "¿Eliminar {n} viaje y sus muestras? No se puede deshacer.",
+    ),
+    (
+        "trips.confirm_delete_selected.other",
+        "¿Eliminar {n} viajes y sus muestras? No se puede deshacer.",
+    ),
     ("trips.selected.one", "{n} viaje seleccionado"),
     ("trips.selected.other", "{n} viajes seleccionados"),
     (
@@ -726,13 +736,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trips.ai_analyzed", "Analizado con IA"),
     ("trips.ai_analyzing", "Analizando con IA"),
     ("trips.ai_failed", "Falló la IA"),
-    ("trips.avg", "Media"),
-    ("trips.max", "Máx."),
-    ("trips.points", "Puntos"),
     ("trips.tags", "Etiquetas"),
     ("trips.filter_this_tag", "Filtrar por esta etiqueta"),
     ("trips.select", "Seleccionar"),
-    ("trips.open_analytics", "Abrir análisis"),
     (
         "trips.confirm_delete",
         "¿Eliminar este viaje de forma permanente? Esta acción no se puede deshacer.",

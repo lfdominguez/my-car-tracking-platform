@@ -645,6 +645,16 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trips.count_label.other", "{n} trips · {label}"),
     ("trips.shown_of", "{shown} of {total} · {label}"),
     ("trips.selected_trips", "Selected trips"),
+    ("trips.trip", "Trip"),
+    ("trips.status", "Status"),
+    (
+        "trips.confirm_delete_selected.one",
+        "Delete {n} trip and its samples? This cannot be undone.",
+    ),
+    (
+        "trips.confirm_delete_selected.other",
+        "Delete {n} trips and their samples? This cannot be undone.",
+    ),
     ("trips.selected.one", "{n} trip selected"),
     ("trips.selected.other", "{n} trips selected"),
     (
@@ -675,13 +685,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("trips.ai_analyzed", "AI analyzed"),
     ("trips.ai_analyzing", "AI analyzing"),
     ("trips.ai_failed", "AI failed"),
-    ("trips.avg", "Avg"),
-    ("trips.max", "Max"),
-    ("trips.points", "Points"),
     ("trips.tags", "Tags"),
     ("trips.filter_this_tag", "Filter by this tag"),
     ("trips.select", "Select"),
-    ("trips.open_analytics", "Open analytics"),
     (
         "trips.confirm_delete",
         "Delete this trip permanently? This cannot be undone.",
