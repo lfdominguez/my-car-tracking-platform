@@ -810,7 +810,7 @@ label {
   }
   .dash-trips-table tr, .trips-table tr {
     border: 1px solid var(--border);
-    border-radius: var(--radius-chip);
+    border-radius: var(--radius-md);
     padding: 0.7rem 0.8rem;
     margin-bottom: 0.6rem;
   }
@@ -4882,6 +4882,11 @@ button.cal-day:hover { box-shadow: inset 0 0 0 1px var(--text); }
 .trips-table-what .trip-tags { margin-top: var(--space-2); }
 .trips-table-status .trip-card-badges { align-items: flex-start; }
 @media (max-width: 640px) {
-  .trips-table td.num { text-align: left; }
+  /* Compact rows: the trip on top, the four numbers side by side, status last. */
+  .trips-table tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--space-2); }
+  .trips-table td:first-child, .trips-table td:last-child { grid-column: 1 / -1; }
   .trips-table td:first-child { display: block; }
+  .trips-table td.num { flex-direction: column; align-items: flex-start; gap: 0.1rem; text-align: left; font-size: var(--text-sm); }
+  .trips-table td:last-child { justify-content: flex-start; }
+  .trips-table-status .trip-card-badges { flex-direction: row; flex-wrap: wrap; }
 }
