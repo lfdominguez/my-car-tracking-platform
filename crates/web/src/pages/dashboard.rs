@@ -348,6 +348,18 @@ fn RadialGauge(
     }
 }
 
+/// (level %, caption key, icon) per ring, by powertrain. RPM 0 says nothing
+/// here: a hybrid's battery matters whether or not the engine runs.
+fn car_gauges(car: &DashboardCarSummary) -> Vec<(Option<f64>, &'static str, &'static str)> {
+    let fuel = (car.fuel_level_pct, "common.fuel", "gas-pump");
+    let battery = (car.battery_soc_pct, "dash.battery", "battery-full");
+    match car.fuel_class.to_ascii_uppercase().as_str() {
+        "FULL_ELECTRIC" => vec![battery],
+        "HYBRID" => vec![fuel, battery],
+        _ => vec![fuel],
+    }
+}
+
 #[component]
 fn DashCarCard(car: DashboardCarSummary, prefs: UnitPrefsSignal) -> impl IntoView {
     let id = car.car_id.clone();
@@ -357,24 +369,9 @@ fn DashCarCard(car: DashboardCarSummary, prefs: UnitPrefsSignal) -> impl IntoVie
     let odometer = car.odometer;
     let odo = move || fmt_odometer_delta(odometer, &prefs.get());
 
-    // Full-electric cars show HV battery state of charge; everything else
-    // (gasoline/diesel/hybrid) shows the liquid-fuel tank reading.
-    let is_electric = car.fuel_class.eq_ignore_ascii_case("FULL_ELECTRIC");
-    let gauge_pct = if is_electric {
-        car.battery_soc_pct
-    } else {
-        car.fuel_level_pct
-    };
-    let gauge_label = if is_electric {
-        "dash.battery"
-    } else {
-        "common.fuel"
-    };
-    let gauge_icon = if is_electric {
-        "battery-full"
-    } else {
-        "gas-pump"
-    };
+    // Rings by powertrain: electric is SoC only, a hybrid has both a tank and a
+    // battery worth watching, combustion is the tank.
+    let gauges = car_gauges(&car);
 
     let tracked_m = car.tracked_distance_m;
     let tracked = move || fmt_distance(Some(tracked_m), &prefs.get());
@@ -440,7 +437,12 @@ fn DashCarCard(car: DashboardCarSummary, prefs: UnitPrefsSignal) -> impl IntoVie
                     </div>
                 </div>
                 <div class="dash-car-body">
-                    <RadialGauge pct=gauge_pct label=gauge_label icon=gauge_icon />
+                    <div class="dash-car-gauges">
+                        {gauges
+                            .into_iter()
+                            .map(|(pct, label, icon)| view! { <RadialGauge pct=pct label=label icon=icon /> })
+                            .collect_view()}
+                    </div>
                     <div class="dash-car-stats">
                         <div class="dash-car-stat">
                             <div class="dash-car-metric-label">
@@ -460,5 +462,40 @@ fn DashCarCard(car: DashboardCarSummary, prefs: UnitPrefsSignal) -> impl IntoVie
                 </div>
             </article>
         </A>
+    }
+}
+
+#[cfg(test)]
+mod gauge_tests {
+    use super::*;
+
+    fn car(class: &str) -> DashboardCarSummary {
+        DashboardCarSummary {
+            car_id: String::new(),
+            name: String::new(),
+            make_model: String::new(),
+            photo_path: None,
+            fuel_class: class.into(),
+            odometer: None,
+            odometer_at: None,
+            fuel_level_pct: Some(60.0),
+            battery_soc_pct: Some(40.0),
+            tracked_distance_m: 0.0,
+            trip_count: 0,
+        }
+    }
+
+    #[test]
+    fn rings_follow_the_powertrain() {
+        let captions = |c: &str| {
+            car_gauges(&car(c))
+                .into_iter()
+                .map(|g| g.1)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(captions("DIESEL"), ["common.fuel"]);
+        assert_eq!(captions("GASOLINE"), ["common.fuel"]);
+        assert_eq!(captions("HYBRID"), ["common.fuel", "dash.battery"]);
+        assert_eq!(captions("FULL_ELECTRIC"), ["dash.battery"]);
     }
 }

@@ -2395,6 +2395,11 @@ a.icon-label:hover { text-decoration: none; color: var(--color-accent-hover); }
   padding-top: 0.95rem;
   margin-top: auto;
 }
+.dash-car-gauges {
+  display: flex;
+  gap: var(--space-3);
+  flex: none;
+}
 .dash-car-stats {
   flex: 1 1 0;
   min-width: 0;
