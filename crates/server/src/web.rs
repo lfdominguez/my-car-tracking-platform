@@ -108,6 +108,26 @@ fn cache_policy(path: &str) -> &'static str {
     }
 }
 
+const PLACEHOLDER_HTML: &str = r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Car Tracking Platform</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; background: #0f1419; color: #e7ecf3; }
+    a { color: #6cb6ff; }
+    code { background: #1c2430; padding: 0.15rem 0.35rem; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Car Tracking Platform</h1>
+  <p>API is running. Build the Leptos SPA with <code>cd crates/web && trunk build --release</code> and restart the server, or set <code>WEB_DIST</code>.</p>
+  <p>Health: <a href="/health">/health</a> · Login: <a href="/auth/google">/auth/google</a></p>
+</body>
+</html>
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::cache_policy;
@@ -142,23 +162,3 @@ mod tests {
         }
     }
 }
-
-const PLACEHOLDER_HTML: &str = r#"<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1"/>
-  <title>Car Tracking Platform</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; background: #0f1419; color: #e7ecf3; }
-    a { color: #6cb6ff; }
-    code { background: #1c2430; padding: 0.15rem 0.35rem; border-radius: 4px; }
-  </style>
-</head>
-<body>
-  <h1>Car Tracking Platform</h1>
-  <p>API is running. Build the Leptos SPA with <code>cd crates/web && trunk build --release</code> and restart the server, or set <code>WEB_DIST</code>.</p>
-  <p>Health: <a href="/health">/health</a> · Login: <a href="/auth/google">/auth/google</a></p>
-</body>
-</html>
-"#;
