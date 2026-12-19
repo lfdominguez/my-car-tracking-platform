@@ -51,7 +51,9 @@ self.addEventListener('install', (event) => {
         cache
           .addAll(PRECACHE_URLS.map((u) => new Request(u, { cache: 'reload' })))
           .then(() => currentBundle())
-          .then((bundle) => cache.addAll(bundle))
+          // `reload`, not the HTTP cache: snippets keep their URL across builds,
+          // so the browser may hold a previous deploy's copy.
+          .then((bundle) => cache.addAll(bundle.map((u) => new Request(u, { cache: 'reload' }))))
           .catch(() => {})
       )
       .then(() => {
