@@ -11,4 +11,15 @@ ignore = [
     # Pulled in transitively by `sqlx-postgres` (SCRAM/auth). We do not use
     # the `rsa` crate directly; re-check when sqlx drops or patches it.
     "RUSTSEC-2023-0071",
+    # RUSTSEC-2026-0387 — timing variability in `crypto-bigint` 0.5.
+    # Fixed only in 0.7.6+, but 0.5 is pinned by elliptic-curve 0.13 via
+    # `web-push-native` 0.5.0 (latest) -> jwt-simple 0.12 (VAPID signing).
+    # Re-check when web-push-native moves to jwt-simple >= 0.13.
+    "RUSTSEC-2026-0387",
+    # RUSTSEC-2026-0459 — bundled SQLite < 3.54 in `libsqlite3-sys` (fixed in 0.39).
+    # Only present in Cargo.lock because sqlx 0.9 lists its sqlite driver there;
+    # we enable only the `postgres` feature, so `sqlx-sqlite`/`libsqlite3-sys`
+    # are never compiled (`cargo tree -i libsqlite3-sys` prints nothing).
+    # Re-check if the sqlite feature is ever enabled or sqlx moves to >= 0.39.
+    "RUSTSEC-2026-0459",
 ]
