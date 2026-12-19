@@ -404,7 +404,7 @@ pub fn TripsPage() -> impl IntoView {
     let loading = RwSignal::new(true);
     let loading_more = RwSignal::new(false);
     let has_more = RwSignal::new(false);
-    let deleting = RwSignal::new(Option::<String>::None);
+    let deleting = RwSignal::new(false);
     let filter = RwSignal::new(load_trips_filter());
     let custom_from = RwSignal::new(String::new());
     let custom_to = RwSignal::new(String::new());
@@ -565,6 +565,35 @@ pub fn TripsPage() -> impl IntoView {
                 Err(e) => error.set(Some(e.to_string())),
             }
             merging.set(false);
+        });
+    };
+
+    // Delete lives in the selection bar: one deliberate action for one or many
+    // trips, instead of a red button on every row.
+    let on_delete_selected = move |_| {
+        let ids = selected.get_untracked();
+        if ids.is_empty() || deleting.get_untracked() {
+            return;
+        }
+        if !confirm(&tp("trips.confirm_delete_selected", ids.len() as i64)) {
+            return;
+        }
+        deleting.set(true);
+        leptos::task::spawn_local(async move {
+            for id in ids {
+                match delete_trip(&id).await {
+                    Ok(()) => {
+                        trips.update(|v| v.retain(|x| x.id != id));
+                        selected.update(|s| s.retain(|x| x != &id));
+                        error.set(None);
+                    }
+                    Err(e) => {
+                        error.set(Some(e.to_string()));
+                        break;
+                    }
+                }
+            }
+            deleting.set(false);
         });
     };
 
@@ -753,6 +782,15 @@ pub fn TripsPage() -> impl IntoView {
                     </Show>
                     <button
                         type="button"
+                        class="btn ghost btn-sm trips-delete-selected"
+                        prop:disabled=move || deleting.get()
+                        on:click=on_delete_selected
+                    >
+                        <Icon name="trash" size=IconSize::Sm />
+                        {move || if deleting.get() { i18n::t("common.deleting") } else { i18n::t("common.delete") }}
+                    </button>
+                    <button
+                        type="button"
                         class="btn ghost btn-sm"
                         on:click=move |_| selected.set(Vec::new())
                     >
@@ -835,17 +873,26 @@ pub fn TripsPage() -> impl IntoView {
                 </div>
             </div>
         </Show>
-        <div class="trip-grid">
+        <div class="trips-table-wrap">
+        <table class="table trips-table">
+            <thead>
+                <tr>
+                    <th>{tr!("trips.trip")}</th>
+                    <th class="num">{tr!("common.distance")}</th>
+                    <th class="num">{tr!("common.duration")}</th>
+                    <th class="num">{tr!("common.fuel")}</th>
+                    <th class="num">{tr!("dash.moving")}</th>
+                    <th>{tr!("trips.status")}</th>
+                </tr>
+            </thead>
+            <tbody>
             <For
                 each=move || visible_trips()
                 key=|t| t.id.clone()
                 children=move |t| {
-                    let id = t.id.clone();
-                    let id_short = t.id.get(..8).unwrap_or(t.id.as_str()).to_string();
-                    let id_del = t.id.clone();
                     let id_sel = t.id.clone();
                     let id_sel_toggle = t.id.clone();
-                    let href = format!("/app/trips/{id}");
+                    let href = format!("/app/trips/{}", t.id);
                     let finished = t.finished;
                     let (last_point_at, started_at) = (t.last_point_at.clone(), t.started_at.clone());
                     let status_label = move || {
@@ -858,9 +905,10 @@ pub fn TripsPage() -> impl IntoView {
                     let status_stale = !finished
                         && open_trip_stale_since(t.last_point_at.as_deref(), &t.started_at).is_some();
                     let car = t.car_name.clone();
+                    // Where the trip went is what tells rows apart; fall back to the car.
+                    let title = t.places_label().unwrap_or_else(|| car.clone());
                     let started_raw = t.started_at.clone();
                     let started = move || pretty_started(&started_raw);
-                    let places = t.places_label();
                     let purpose_raw = t.purpose.clone();
                     let purpose = t
                         .purpose
@@ -878,136 +926,26 @@ pub fn TripsPage() -> impl IntoView {
                     // `For` children run once per card, so each unit-dependent value reads
                     // `prefs` in its own closure: cards rendered before `/api/me` resolves
                     // must re-format once the user's unit system is known.
-                    let (distance_m, avg_kph, max_kph, fuel_l) =
-                        (t.distance_m, t.avg_speed_kph, t.max_speed_kph, t.fuel_used_l);
+                    let (distance_m, fuel_l) = (t.distance_m, t.fuel_used_l);
                     let (moving_l, economy_m) =
                         (t.fuel_used_moving_l, t.economy_distance_m.or(t.distance_m));
                     let distance = move || fmt_distance(distance_m, &prefs.get());
                     let duration = fmt_duration(t.duration_s);
                     let (analyzed, analysis_status) = (t.analyzed, t.analysis_status.clone());
-                    let avg = move || fmt_speed(avg_kph, &prefs.get());
-                    let max = move || fmt_speed(max_kph, &prefs.get());
                     let fuel = move || fmt_fuel(fuel_l, &prefs.get());
                     let moving_econ = move || {
                         let p = prefs.get();
                         fmt_economy(avg_economy(moving_l, economy_m, &p), &p)
                     };
-                    let points = t.point_count;
-                    let trips_sig = trips;
-                    let err_sig = error;
-                    let deleting_sig = deleting;
-                    let on_delete = move |ev: web_sys::MouseEvent| {
-                        ev.prevent_default();
-                        ev.stop_propagation();
-                        if deleting_sig.get_untracked().is_some() {
-                            return;
-                        }
-                        if !confirm(i18n::t("trips.confirm_delete")) {
-                            return;
-                        }
-                        let id = id_del.clone();
-                        deleting_sig.set(Some(id.clone()));
-                        leptos::task::spawn_local(async move {
-                            match delete_trip(&id).await {
-                                Ok(()) => {
-                                    trips_sig.update(|v| v.retain(|x| x.id != id));
-                                    selected.update(|s| s.retain(|x| x != &id));
-                                    err_sig.set(None);
-                                }
-                                Err(e) => err_sig.set(Some(e.to_string())),
-                            }
-                            deleting_sig.set(None);
-                        });
-                    };
                     let is_selected = Memo::new(move |_| selected.with(|s| s.contains(&id_sel)));
                     view! {
-                        <article class="trip-card" class:is-selected=is_selected>
-                            <A href=href.clone()>
-                                <div class="trip-card-top">
-                                    <div>
-                                        <div class="trip-card-title">{car}</div>
-                                        <div class="trip-card-sub muted">{move || format!("{} · {id_short}", started())}</div>
-                                        {places.map(|p| view! {
-                                            <div class="trip-card-places">
-                                                <Icon name="map-pin" size=IconSize::Sm />
-                                                {p}
-                                            </div>
-                                        })}
-                                    </div>
-                                    <div class="trip-card-badges">
-                                        {purpose.map(|label| view! { <span class=purpose_class.clone()>{label}</span> })}
-                                        <span class=if finished {
-                                            "pill pill-ok".to_string()
-                                        } else if status_stale {
-                                            "pill pill-warn".to_string()
-                                        } else {
-                                            "pill pill-live".to_string()
-                                        }>
-                                            {status_label}
-                                        </span>
-                                        {if analyzed {
-                                            view! { <span class="pill pill-ai">{tr!("trips.ai_analyzed")}</span> }.into_any()
-                                        } else if analysis_status == "pending" || analysis_status == "running" {
-                                            view! { <span class="pill pill-ai is-running">{tr!("trips.ai_analyzing")}</span> }.into_any()
-                                        } else if analysis_status == "failed" {
-                                            view! { <span class="pill pill-ai is-failed">{tr!("trips.ai_failed")}</span> }.into_any()
-                                        } else {
-                                            ().into_any()
-                                        }}
-                                    </div>
-                                </div>
-                                <div class="trip-card-metrics">
-                                    <div class="metric-chip">
-                                        <span class="metric-chip-label">{tr!("common.distance")}</span>
-                                        <span class="metric-chip-value">{distance}</span>
-                                    </div>
-                                    <div class="metric-chip">
-                                        <span class="metric-chip-label">{tr!("common.duration")}</span>
-                                        <span class="metric-chip-value">{duration}</span>
-                                    </div>
-                                    <div class="metric-chip">
-                                        <span class="metric-chip-label">{tr!("trips.avg")}</span>
-                                        <span class="metric-chip-value">{avg}</span>
-                                    </div>
-                                    <div class="metric-chip">
-                                        <span class="metric-chip-label">{tr!("trips.max")}</span>
-                                        <span class="metric-chip-value">{max}</span>
-                                    </div>
-                                    <div class="metric-chip">
-                                        <span class="metric-chip-label">{tr!("common.fuel")}</span>
-                                        <span class="metric-chip-value">{fuel}</span>
-                                    </div>
-                                    <div class="metric-chip">
-                                        <span class="metric-chip-label">{tr!("dash.moving")}</span>
-                                        <span class="metric-chip-value">{moving_econ}</span>
-                                    </div>
-                                    <div class="metric-chip">
-                                        <span class="metric-chip-label">{tr!("trips.points")}</span>
-                                        <span class="metric-chip-value">{move || crate::i18n::int(points)}</span>
-                                    </div>
-                                </div>
-                            </A>
-                            {(!tags.is_empty()).then(|| view! {
-                                <div class="trip-tags" aria-label=tr!("trips.tags")>
-                                    {tags.into_iter().map(|tag| {
-                                        let tag_click = tag.clone();
-                                        view! {
-                                            <button
-                                                type="button"
-                                                class="tag-chip"
-                                                title=tr!("trips.filter_this_tag")
-                                                on:click=move |_| tag_filter.set(tag_click.clone())
-                                            >
-                                                {format!("#{tag}")}
-                                            </button>
-                                        }
-                                    }).collect_view()}
-                                </div>
-                            })}
-                            <div class="trip-card-footer trip-card-actions">
-                                <label class="trip-select-toggle">
+                        <tr class:is-selected=is_selected>
+                            <td>
+                            <div class="trips-table-trip">
+                                <label class="trip-select-toggle" title=tr!("trips.select")>
                                     <input
                                         type="checkbox"
+                                        aria-label=tr!("trips.select")
                                         prop:checked=is_selected
                                         on:change=move |ev| {
                                             let on = event_target_checked(&ev);
@@ -1020,30 +958,67 @@ pub fn TripsPage() -> impl IntoView {
                                             });
                                         }
                                     />
-                                    <span>{tr!("trips.select")}</span>
                                 </label>
-                                <A href=href>
-                                    <span class="icon-label muted">
-                                        {tr!("trips.open_analytics")}
-                                        <Icon name="caret-right" size=IconSize::Sm />
-                                    </span>
-                                </A>
-                                <button
-                                    type="button"
-                                    class="btn ghost sm err trip-delete-btn"
-                                    prop:disabled=move || deleting.get().as_ref() == Some(&id)
-                                    on:click=on_delete
-                                >
-                                    <span class="icon-label">
-                                        <Icon name="trash" size=IconSize::Sm />
-                                        {tr!("common.delete")}
-                                    </span>
-                                </button>
+                                <div class="trips-table-what">
+                                    <A href=href>
+                                        <span class="trips-table-title">
+                                            {title}
+                                        </span>
+                                    </A>
+                                    <div class="trips-table-sub muted">{move || format!("{} · {car}", started())}</div>
+                                    {(!tags.is_empty()).then(|| view! {
+                                        <div class="trip-tags" aria-label=tr!("trips.tags")>
+                                            {tags.into_iter().map(|tag| {
+                                                let tag_click = tag.clone();
+                                                view! {
+                                                    <button
+                                                        type="button"
+                                                        class="tag-chip"
+                                                        title=tr!("trips.filter_this_tag")
+                                                        on:click=move |_| tag_filter.set(tag_click.clone())
+                                                    >
+                                                        {format!("#{tag}")}
+                                                    </button>
+                                                }
+                                            }).collect_view()}
+                                        </div>
+                                    })}
+                                </div>
                             </div>
-                        </article>
+                            </td>
+                            <td class="num" data-label=tr!("common.distance")>{distance}</td>
+                            <td class="num" data-label=tr!("common.duration")>{duration}</td>
+                            <td class="num" data-label=tr!("common.fuel")>{fuel}</td>
+                            <td class="num" data-label=tr!("dash.moving")>{moving_econ}</td>
+                            <td class="trips-table-status">
+                                <div class="trip-card-badges">
+                                    {purpose.map(|label| view! { <span class=purpose_class.clone()>{label}</span> })}
+                                    <span class=if finished {
+                                        "pill pill-ok".to_string()
+                                    } else if status_stale {
+                                        "pill pill-warn".to_string()
+                                    } else {
+                                        "pill pill-live".to_string()
+                                    }>
+                                        {status_label}
+                                    </span>
+                                    {if analyzed {
+                                        view! { <span class="pill pill-ai">{tr!("trips.ai_analyzed")}</span> }.into_any()
+                                    } else if analysis_status == "pending" || analysis_status == "running" {
+                                        view! { <span class="pill pill-ai is-running">{tr!("trips.ai_analyzing")}</span> }.into_any()
+                                    } else if analysis_status == "failed" {
+                                        view! { <span class="pill pill-ai is-failed">{tr!("trips.ai_failed")}</span> }.into_any()
+                                    } else {
+                                        ().into_any()
+                                    }}
+                                </div>
+                            </td>
+                        </tr>
                     }
                 }
             />
+            </tbody>
+        </table>
         </div>
         <Show when=move || has_more.get() && !trips.get().is_empty()>
             <div class="trips-load-more">

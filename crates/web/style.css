@@ -801,23 +801,23 @@ label {
    rather than every .table — routes/settings/cars tables aren't verified
    against this pattern yet. */
 @media (max-width: 640px) {
-  .dash-trips-table thead {
+  .dash-trips-table thead, .trips-table thead {
     display: none;
   }
-  .dash-trips-table, .dash-trips-table tbody, .dash-trips-table tr {
+  .dash-trips-table, .trips-table, .dash-trips-table tbody, .trips-table tbody, .dash-trips-table tr, .trips-table tr {
     display: block;
     width: 100%;
   }
-  .dash-trips-table tr {
+  .dash-trips-table tr, .trips-table tr {
     border: 1px solid var(--border);
     border-radius: var(--radius-chip);
     padding: 0.7rem 0.8rem;
     margin-bottom: 0.6rem;
   }
-  .dash-trips-table tr:last-child {
+  .dash-trips-table tr:last-child, .trips-table tr:last-child {
     margin-bottom: 0;
   }
-  .dash-trips-table td {
+  .dash-trips-table td, .trips-table td {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
@@ -825,7 +825,7 @@ label {
     padding: 0.2rem 0;
     border-bottom: none;
   }
-  .dash-trips-table td[data-label]:not([data-label=""])::before {
+  .dash-trips-table td[data-label]:not([data-label=""])::before, .trips-table td[data-label]:not([data-label=""])::before {
     content: attr(data-label);
     font-size: var(--text-2xs);
     text-transform: uppercase;
@@ -833,14 +833,14 @@ label {
     color: var(--muted);
     flex-shrink: 0;
   }
-  .dash-trips-table td:first-child {
+  .dash-trips-table td:first-child, .trips-table td:first-child {
     font-weight: var(--font-weight-body-bold);
     font-size: var(--text-lg);
     padding-bottom: 0.4rem;
     margin-bottom: 0.3rem;
     border-bottom: 1px solid var(--border);
   }
-  .dash-trips-table td:last-child {
+  .dash-trips-table td:last-child, .trips-table td:last-child {
     justify-content: center;
     border-top: 1px solid var(--border);
     margin-top: 0.4rem;
@@ -4869,3 +4869,19 @@ button.cal-day:hover { box-shadow: inset 0 0 0 1px var(--text); }
 .retention-card { margin-top: 1rem; }
 .retention-custom { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; }
 .retention-custom input { width: 6rem; min-height: 34px; padding: 0.3rem 0.5rem; }
+
+/* ---- Trips list as a table (D-2) ---------------------------------------- */
+.trips-table-wrap { overflow-x: auto; }
+.trips-table th.num, .trips-table td.num { text-align: right; white-space: nowrap; }
+.trips-table tbody tr.is-selected { background: var(--color-accent-softer); }
+.trips-table-trip { display: flex; gap: var(--space-3); align-items: flex-start; }
+.trips-table-trip .trip-select-toggle { padding-top: 0.15rem; }
+.trips-table-what { min-width: 0; }
+.trips-table-title { font-weight: var(--font-weight-body-bold); color: var(--text); }
+.trips-table-sub { font-size: var(--text-sm); margin-top: 0.15rem; }
+.trips-table-what .trip-tags { margin-top: var(--space-2); }
+.trips-table-status .trip-card-badges { justify-content: flex-start; }
+@media (max-width: 640px) {
+  .trips-table td.num { text-align: left; }
+  .trips-table td:first-child { display: block; }
+}
