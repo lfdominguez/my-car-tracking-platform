@@ -221,6 +221,10 @@
   --color-map-marker-start: #3ddc84;
   --color-map-marker-end: #ff6b63;
   --color-map-marker-poi: #838da3;
+  /* Route speed ramp, slow → fast. Lightness rises with speed (readable without hue). */
+  --color-map-speed-slow: #3f83ee;
+  --color-map-speed-mid: #37d9e8;
+  --color-map-speed-fast: #ffe08a;
 }
 
 [data-theme='dark'] {
@@ -287,6 +291,10 @@
   --color-map-marker-start: #3ddc84;
   --color-map-marker-end: #ff6b63;
   --color-map-marker-poi: #838da3;
+  /* Route speed ramp, slow → fast. Lightness rises with speed (readable without hue). */
+  --color-map-speed-slow: #3f83ee;
+  --color-map-speed-mid: #37d9e8;
+  --color-map-speed-fast: #ffe08a;
 
   color-scheme: dark;
 }
@@ -360,6 +368,10 @@
   --color-map-marker-start: #148f4b;
   --color-map-marker-end: #d02a35;
   --color-map-marker-poi: #646e83;
+  /* Route speed ramp, slow → fast (viridis subset: lightness rises with speed). */
+  --color-map-speed-slow: #3b528b;
+  --color-map-speed-mid: #21918c;
+  --color-map-speed-fast: #fde725;
 
   color-scheme: light;
 }

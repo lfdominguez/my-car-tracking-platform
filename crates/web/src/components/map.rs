@@ -62,7 +62,30 @@ function loadMapLibre() {
 const __pendingTripMaps = new Map();
 
 let __tripSpeedUnit = 'km/h';
-const TRIP_MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+// Basemap follows the app theme: a full-colour light map inside the dark UI is
+// the brightest thing on screen (design-system 11-data-viz.md).
+const isLightTheme = () => document.documentElement.dataset.theme === 'light';
+const basemapStyle = () =>
+  `https://tiles.openfreemap.org/styles/${isLightTheme() ? 'liberty' : 'dark'}`;
+const labelInk = () => (isLightTheme() ? '#0f172a' : '#f1f4f9');
+const labelHalo = () => (isLightTheme() ? '#ffffff' : '#08090d');
+function tokenColor(name, fallback) {
+  try {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+/** Last render arguments per trip map, replayed when the theme changes. */
+const __tripMapArgs = new Map();
+new MutationObserver(() => {
+  for (const [elId, entry] of __tripMaps) {
+    const args = __tripMapArgs.get(elId);
+    if (args && entry.style !== basemapStyle() && entry.container && entry.container.isConnected) {
+      renderTripMap(elId, ...args);
+    }
+  }
+}).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 const TRIP_MAP_PITCH = 48;
 const TRIP_MAP_BEARING = 12;
 
@@ -496,17 +519,17 @@ function sampleNearLngLat(points, props, lngLat) {
 }
 
 /**
- * Speed ramp: viridis. Perceptually uniform and still ordered under the common
- * colour-vision deficiencies and in greyscale, because lightness rises steadily
- * with speed (the old blue→green→red ramp relied on red/green hue alone).
+ * Speed ramp from the `--color-map-speed-*` tokens, per theme. Lightness rises
+ * steadily with speed in both, so the order survives the common colour-vision
+ * deficiencies and greyscale (the old blue→green→red ramp relied on hue alone).
  */
-const SPEED_RAMP = [
-  [0.0, '#440154'],
-  [0.25, '#3b528b'],
-  [0.5, '#21918c'],
-  [0.75, '#5ec962'],
-  [1.0, '#fde725']
-];
+function speedRamp() {
+  return [
+    [0.0, tokenColor('--color-map-speed-slow', '#3f83ee')],
+    [0.5, tokenColor('--color-map-speed-mid', '#37d9e8')],
+    [1.0, tokenColor('--color-map-speed-fast', '#ffe08a')]
+  ];
+}
 
 /**
  * Congestion: one warm hue family whose lightness falls from free flow to jam, so
@@ -529,12 +552,12 @@ function speedLinePaintColor() {
     'case',
     ['has', 'congestion_color'],
     ['to-color', ['get', 'congestion_color']],
-    ['interpolate', ['linear'], ['coalesce', ['get', 'speed_t'], 0.45], ...SPEED_RAMP.flat()]
+    ['interpolate', ['linear'], ['coalesce', ['get', 'speed_t'], 0.45], ...speedRamp().flat()]
   ];
 }
 
 function speedRampCss() {
-  return `linear-gradient(90deg,${SPEED_RAMP.map(([t, c]) => `${c} ${t * 100}%`).join(',')})`;
+  return `linear-gradient(90deg,${speedRamp().map(([t, c]) => `${c} ${t * 100}%`).join(',')})`;
 }
 
 /** Hard-stop gradient of the five congestion steps (signal stop is listed separately). */
@@ -761,8 +784,8 @@ function repairArrowLayerLayout(map) {
     map.setLayoutProperty('trip-arrows', 'text-optional', true);
     map.setLayoutProperty('trip-arrows', 'text-padding', 2);
     map.setPaintProperty('trip-arrows', 'icon-opacity', 0.98);
-    map.setPaintProperty('trip-arrows', 'text-color', '#0f172a');
-    map.setPaintProperty('trip-arrows', 'text-halo-color', '#ffffff');
+    map.setPaintProperty('trip-arrows', 'text-color', labelInk());
+    map.setPaintProperty('trip-arrows', 'text-halo-color', labelHalo());
     map.setPaintProperty('trip-arrows', 'text-halo-width', 1.8);
   } catch (err) {
     console.warn('repairArrowLayerLayout failed', err);
@@ -865,8 +888,8 @@ function addTripLayers(map, lineFc, arrowsFc, stopsFc) {
     };
     const arrowPaint = {
       'icon-opacity': 0.98,
-      'text-color': '#0f172a',
-      'text-halo-color': '#ffffff',
+      'text-color': labelInk(),
+      'text-halo-color': labelHalo(),
       'text-halo-width': 1.8,
       'text-halo-blur': 0.3
     };
@@ -1193,7 +1216,11 @@ function applyTripHighlights(entry) {
       'text-offset': [0, 1.5],
       'text-anchor': 'top',
     },
-    paint: { 'text-color': '#b42318', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
+    paint: {
+      'text-color': isLightTheme() ? '#b42318' : '#ff6b63',
+      'text-halo-color': labelHalo(),
+      'text-halo-width': 1.6
+    },
   });
 }
 
@@ -1278,6 +1305,7 @@ export function clearTripMap(elId) {
 /** Tear down MapLibre instance when the Leptos map component unmounts. */
 export function disposeTripMap(elId) {
   __pendingTripMaps.delete(elId);
+  __tripMapArgs.delete(elId);
   const entry = __tripMaps.get(elId);
   if (!entry) return;
   destroyTripMapEntry(elId, entry);
@@ -1301,6 +1329,7 @@ export function renderTripMap(elId, geojson, pointsJson, trafficJson) {
   }
   const el = document.getElementById(elId);
   if (!el) return;
+  __tripMapArgs.set(elId, [geojson, pointsJson, trafficJson]);
 
   let points = [];
   try {
@@ -1359,7 +1388,7 @@ export function renderTripMap(elId, geojson, pointsJson, trafficJson) {
   let existing = __tripMaps.get(elId);
   // Recreate when style changes OR the DOM container was replaced (Leptos remount).
   const staleContainer = existing && existing.container && existing.container !== el;
-  if (existing && (existing.style !== TRIP_MAP_STYLE || staleContainer)) {
+  if (existing && (existing.style !== basemapStyle() || staleContainer)) {
     destroyTripMapEntry(elId, existing);
     existing = null;
     try { el.innerHTML = ''; } catch (_) {}
@@ -1397,9 +1426,10 @@ export function renderTripMap(elId, geojson, pointsJson, trafficJson) {
   }
 
   el.innerHTML = '';
+  const style = basemapStyle();
   const map = new maplibregl.Map({
     container: el,
-    style: TRIP_MAP_STYLE,
+    style,
     center: coordinates[0] || [0, 0],
     zoom: coordinates.length ? 13 : 1,
     pitch: TRIP_MAP_PITCH,
@@ -1433,7 +1463,7 @@ export function renderTripMap(elId, geojson, pointsJson, trafficJson) {
     container: el,
     popup,
     stopPopup,
-    style: TRIP_MAP_STYLE,
+    style,
     points,
     stopFeatures,
     selection: null,
@@ -1624,7 +1654,19 @@ function loadVendorCss(href) {
 /** Latest mount request while MapLibre is still loading. */
 let __routeOptPending = null;
 
-const ROUTE_OPT_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+// Basemap follows the app theme (see the trip map module).
+const routeOptLight = () => document.documentElement.dataset.theme === 'light';
+const routeOptStyle = () =>
+  `https://tiles.openfreemap.org/styles/${routeOptLight() ? 'liberty' : 'dark'}`;
+let __routeOptMapStyle = null;
+/** Last mount, replayed on a theme change so the basemap matches. */
+let __routeOptLast = null;
+new MutationObserver(() => {
+  const last = __routeOptLast;
+  if (!__routeOptMap || !last || __routeOptMapStyle === routeOptStyle() || !last.host.isConnected) return;
+  disposeRouteOptMap();
+  mountRouteOptMap(last.host, last.geojson);
+}).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 // Saturated solid colors for *your* recorded path variants.
 const VARIANT_COLORS = ['#0077ff', '#00c853', '#ffd600', '#00e5ff', '#304ffe', '#76ff03'];
 // Distinct magenta/rose family for OpenRouteService alternatives (always dashed).
@@ -1901,7 +1943,7 @@ function ensureRouteOptLayers(map) {
     },
     paint: {
       'text-color': ['to-color', ['coalesce', ['get', 'route_color'], '#1e3a8a']],
-      'text-halo-color': 'rgba(255,255,255,0.96)',
+      'text-halo-color': routeOptLight() ? 'rgba(255,255,255,0.96)' : 'rgba(8,9,13,0.96)',
       'text-halo-width': 2.0,
       'text-halo-blur': 0.4,
     },
@@ -1994,10 +2036,12 @@ export function mountRouteOptMap(host, geojson) {
   }
   const raw = typeof geojson === 'string' ? JSON.parse(geojson) : geojson;
   const data = enrichRouteOptGeojson(raw || {});
+  __routeOptLast = { host, geojson };
   if (!__routeOptMap) {
+    __routeOptMapStyle = routeOptStyle();
     __routeOptMap = new maplibregl.Map({
       container: host,
-      style: ROUTE_OPT_STYLE,
+      style: __routeOptMapStyle,
       center: [0, 20],
       zoom: 2,
       pitch: 40,

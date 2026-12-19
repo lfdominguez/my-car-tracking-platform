@@ -49,9 +49,29 @@ function loadMapLibre() {
   ]);
 }
 
-const GEO_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+// Basemap follows the app theme: no full-colour light map inside the dark UI.
+const isLightTheme = () => document.documentElement.dataset.theme === 'light';
+const geoStyle = () => `https://tiles.openfreemap.org/styles/${isLightTheme() ? 'liberty' : 'dark'}`;
 const __geoMaps = new Map();
 const __geoPending = new Map();
+
+// On a theme change, swap each map's style and replay its last render: setStyle
+// drops the overlay sources, and every render re-adds them when they are missing.
+new MutationObserver(() => {
+  const style = geoStyle();
+  for (const entry of __geoMaps.values()) {
+    if (entry.style === style) continue;
+    entry.style = style;
+    entry.ready = false;
+    entry.map.setStyle(style);
+    entry.map.once('style.load', () => {
+      entry.ready = true;
+      const f = entry.queue || entry.last;
+      entry.queue = null;
+      if (f) f(entry);
+    });
+  }
+}).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 function cssVar(name, fallback) {
   try {
@@ -84,9 +104,10 @@ function withGeoMap(elId, fn) {
   }
   if (!entry) {
     el.innerHTML = '';
+    const style = geoStyle();
     const map = new maplibregl.Map({
       container: el,
-      style: GEO_STYLE,
+      style,
       center: [0, 20],
       zoom: 1.5,
       attributionControl: true,
@@ -100,7 +121,7 @@ function withGeoMap(elId, fn) {
         if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
       } catch (_) {}
     });
-    entry = { map, container: el, markers: new Map(), ready: false, queue: null, fitKey: null };
+    entry = { map, container: el, style, markers: new Map(), ready: false, queue: null, last: null, fitKey: null };
     __geoMaps.set(elId, entry);
     map.once('load', () => {
       entry.ready = true;
@@ -109,6 +130,7 @@ function withGeoMap(elId, fn) {
       if (q) q(entry);
     });
   }
+  entry.last = fn;
   if (entry.ready) fn(entry);
   else entry.queue = fn;
 }
@@ -358,7 +380,11 @@ export function geoRenderAreas(elId, json) {
           'text-size': 12,
           'text-allow-overlap': false,
         },
-        paint: { 'text-color': '#1b2330', 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 1.6 },
+        paint: {
+          'text-color': isLightTheme() ? '#1b2330' : '#f1f4f9',
+          'text-halo-color': isLightTheme() ? 'rgba(255,255,255,0.95)' : 'rgba(8,9,13,0.95)',
+          'text-halo-width': 1.6,
+        },
       });
     } else {
       map.getSource('geo-areas').setData(areaFc);

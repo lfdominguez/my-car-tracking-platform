@@ -59,6 +59,10 @@ per theme, swapped by the same `data-theme` mechanism as the rest of the UI:
 | `map-marker-start` | Trip start pin — always `success` green (wayfinding convention: green = go/start) |
 | `map-marker-end` | Trip end pin — always `danger` red (convention: red = stop/end) — this is a wayfinding convention, not a "something went wrong" claim; document this distinction in any onboarding copy near the map |
 | `map-marker-poi` | Neutral points of interest (charging stations, service stops) | 
+| `map-speed-slow` / `-mid` / `-fast` | Speed-coloured route ramp, stops at 0 / 0.5 / 1 of the trip's speed range. Lightness rises with speed in both themes, so the order reads without hue; dark: blue → teal → pale amber, light: a viridis subset |
+
+Implementation: OpenFreeMap `dark` in the dark theme, `liberty` in the light one
+(`components/map.rs`, `components/geo.rs`); maps swap style when `data-theme` changes.
 
 Route polylines: 3px stroke on desktop, 4px on mobile (touch-target legibility), rendered under
 markers, `map-route-active` always renders in front of `map-route` for overlapping segments.
