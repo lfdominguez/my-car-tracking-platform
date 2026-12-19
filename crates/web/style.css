@@ -4233,6 +4233,7 @@ a:hover .routes-corridor-card {
 .pill-purpose.is-personal { color: var(--color-success); background: var(--color-success-subtle); border-color: color-mix(in srgb, var(--color-success) 26%, transparent); }
 
 .trip-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.trip-header-tags { margin-top: var(--space-2); }
 .tag-chip {
   appearance: none;
   display: inline-flex;
@@ -4453,6 +4454,8 @@ button.tag-chip:hover { color: var(--accent); border-color: var(--color-border-a
 }
 .export-menu-item:hover:not(:disabled) { background: var(--color-accent-softer); color: var(--accent); }
 .export-menu-item:disabled { opacity: 0.5; cursor: not-allowed; }
+.export-menu-item.is-danger { color: var(--color-danger); }
+.export-menu-item.is-danger:hover:not(:disabled) { background: var(--color-danger-subtle); color: var(--color-danger); }
 .export-menu-note { margin: 0.35rem 0.5rem 0.2rem; font-size: var(--text-xs); max-width: 13rem; }
 
 /* ---- Settings: region, your data (#60 #118) ------------------------------- */
