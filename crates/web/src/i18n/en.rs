@@ -842,6 +842,11 @@ pub const TABLE: &[(&str, &str)] = &[
     ("chart.chip_coolant_value", "last {last}° · max {max}°C"),
     ("chart.chip_voltage", "Voltage"),
     ("chart.speed_pedal", "Speed & pedal"),
+    ("chart.speed", "Speed"),
+    (
+        "chart.speed_blurb",
+        "Road speed over the trip. Your adapter does not report the accelerator, so there is no pedal line.",
+    ),
     (
         "chart.speed_pedal_blurb",
         "Road speed versus how hard you pressed the accelerator — demand and pace without opening the hood.",
@@ -1159,6 +1164,7 @@ pub const TABLE: &[(&str, &str)] = &[
     ("stats.periods.other", "{n} periods"),
     ("stats.driving_time", "Driving time"),
     ("stats.est_fuel_cost", "Est. fuel cost"),
+    ("stats.cost_add_price", "Log a fill-up with its price →"),
     ("stats.chart_distance", "Distance per period"),
     ("stats.chart_trips", "Trips per period"),
     ("stats.chart_fuel", "Fuel per period"),

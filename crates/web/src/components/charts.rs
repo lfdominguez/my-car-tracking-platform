@@ -58,6 +58,7 @@ let __pendingSelection = null;
 // Do NOT echarts.connect() all panels — tooltip/axisPointer fan-out was the hover lag.
 // Only dataZoom (slider / pan) is shared via dispatchAction below.
 
+/** At most two decimals, no padding: 120 stays "120", 4.5 is "4.5", 5.234 is "5.23". */
 function formatNum2(v) {
   if (v == null || v === '' || v === '-') return v;
   if (Array.isArray(v)) {
@@ -65,7 +66,7 @@ function formatNum2(v) {
   }
   const n = typeof v === 'number' ? v : Number(v);
   if (!Number.isFinite(n)) return v;
-  return n.toFixed(2);
+  return String(Number(n.toFixed(2)));
 }
 
 function applyTwoDecimalFormatters(option) {
@@ -1534,6 +1535,15 @@ fn filter_panels(mut panels: Vec<PanelDef>) -> Vec<PanelDef> {
     panels.retain(|p| p.series.iter().any(|s| series_has_data(&s.data)));
     for p in &mut panels {
         p.series.retain(|s| series_has_data(&s.data));
+        // A right axis with nothing plotted on it is noise.
+        if !p.series.iter().any(|s| s.y_axis_index == 1) {
+            p.y_right = None;
+        }
+        // No accelerator data (most adapters): the title must not promise a pedal.
+        if p.id == "drive-speed" && p.series.len() == 1 {
+            p.title = t("chart.speed");
+            p.blurb = t("chart.speed_blurb");
+        }
     }
     panels
 }
@@ -2271,6 +2281,34 @@ pub fn TripTelemetryDashboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_panel_without_pedal_data_drops_the_pedal_title_and_axis() {
+        let spec = |idx, data: Vec<Option<f64>>| ChartSeriesSpec {
+            name: String::new(),
+            data,
+            y_axis_index: idx,
+            area: false,
+        };
+        let panel = |pedal: Vec<Option<f64>>| PanelDef {
+            id: "drive-speed",
+            title: "Speed & pedal",
+            blurb: "",
+            primary: true,
+            y_left: "km/h".into(),
+            y_right: Some("%".into()),
+            series: vec![spec(0, vec![Some(50.0)]), spec(1, pedal)],
+            kind: PanelKind::Lines,
+        };
+        crate::i18n::with_locale(crate::i18n::Locale::En, || {
+            let p = filter_panels(vec![panel(vec![None])]).remove(0);
+            assert_eq!(p.title, "Speed");
+            assert_eq!(p.y_right, None);
+            let p = filter_panels(vec![panel(vec![Some(20.0)])]).remove(0);
+            assert_eq!(p.title, "Speed & pedal");
+            assert_eq!(p.y_right.as_deref(), Some("%"));
+        });
+    }
 
     fn point(t: usize, speed: Option<f64>) -> TripPoint {
         serde_json::from_value(serde_json::json!({
