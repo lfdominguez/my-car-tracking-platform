@@ -597,6 +597,20 @@ pub fn TripsPage() -> impl IntoView {
         });
     };
 
+    let filters_open = RwSignal::new(false);
+    // Filters hidden in the phone sheet, so the button can say how many are on.
+    let active_filters = move || {
+        [
+            car_filter_id.with(|c| c.is_some()),
+            purpose_filter.with(|p| !p.is_empty()),
+            tag_filter.with(|t| !t.is_empty()),
+            search.with(|q| !q.trim().is_empty()),
+        ]
+        .into_iter()
+        .filter(|on| *on)
+        .count()
+    };
+
     view! {
         <div class="topbar">
             <div>
@@ -669,7 +683,40 @@ pub fn TripsPage() -> impl IntoView {
                     </label>
                 </div>
             </Show>
-            <div class="trips-filter-tools">
+            // Phones: the fields below live in a bottom sheet behind this button.
+            <button
+                type="button"
+                class="btn secondary btn-sm trips-filters-toggle"
+                aria-controls="trips-filter-tools"
+                aria-expanded=move || filters_open.get().to_string()
+                on:click=move |_| filters_open.update(|o| *o = !*o)
+            >
+                <Icon name="funnel" size=IconSize::Sm />
+                {tr!("trips.filters")}
+                {move || {
+                    let n = active_filters();
+                    (n > 0).then(|| view! { <span class="trips-filters-count">{n}</span> })
+                }}
+            </button>
+            <Show when=move || filters_open.get()>
+                <div class="trips-sheet-backdrop" on:click=move |_| filters_open.set(false)></div>
+            </Show>
+            <div
+                id="trips-filter-tools"
+                class="trips-filter-tools"
+                class:is-open=move || filters_open.get()
+                on:keydown=move |ev| {
+                    if ev.key() == "Escape" {
+                        filters_open.set(false);
+                    }
+                }
+            >
+                <div class="trips-sheet-head">
+                    <span class="trips-sheet-title">{tr!("trips.filters")}</span>
+                    <button type="button" class="btn primary btn-sm" on:click=move |_| filters_open.set(false)>
+                        {tr!("trips.filters_done")}
+                    </button>
+                </div>
                 <select
                     class="trips-car-select"
                     aria-label=tr!("common.car")

@@ -655,6 +655,8 @@ pub const TABLE: &[(&str, &str)] = &[
         "trips.confirm_delete_selected.other",
         "Delete {n} trips and their samples? This cannot be undone.",
     ),
+    ("trips.filters", "Filters"),
+    ("trips.filters_done", "Done"),
     ("trips.selected.one", "{n} trip selected"),
     ("trips.selected.other", "{n} trips selected"),
     (
