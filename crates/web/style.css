@@ -4908,3 +4908,50 @@ button.cal-day:hover { box-shadow: inset 0 0 0 1px var(--text); }
   .trips-table td:last-child { justify-content: flex-start; }
   .trips-table-status .trip-card-badges { flex-direction: row; flex-wrap: wrap; }
 }
+/* ---- Trips filters: bottom sheet on phones (D-3) ------------------------- */
+.trips-filters-toggle, .trips-sheet-head, .trips-sheet-backdrop { display: none; }
+.trips-filters-count {
+  min-width: 1.25rem;
+  padding: 0 0.35rem;
+  border-radius: var(--radius-chip);
+  background: var(--accent);
+  color: var(--color-fg-on-accent);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+@media (max-width: 640px) {
+  /* Period chips: one row that scrolls sideways instead of wrapping to three. */
+  .trips-filter-bar { flex-wrap: nowrap; padding: var(--space-2); gap: var(--space-2); }
+  .trips-filter-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1; }
+  .trips-filter-chips::-webkit-scrollbar { display: none; }
+  .trips-filter-chip { flex: none; }
+  .trips-filters-toggle { display: inline-flex; flex: none; }
+  .trips-filter-tools { display: none; }
+  .trips-sheet-backdrop { display: block; position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.55); }
+  .trips-filter-tools.is-open {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 71;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
+    max-height: 80vh;
+    overflow-y: auto;
+    margin: 0;
+    padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+    border: 1px solid var(--border-strong);
+    border-bottom: 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    background: var(--panel);
+    box-shadow: var(--shadow-3);
+  }
+  .trips-filter-tools.is-open .trips-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+  .trips-sheet-title { font-weight: var(--font-weight-body-bold); font-size: var(--text-lg); }
+  .trips-filter-tools.is-open .trips-car-select,
+  .trips-filter-tools.is-open .trips-tag-filter .trips-search-input { width: 100%; max-width: none; min-width: 0; }
+  /* Custom dates wrap under the chip row. */
+  .trips-filter-bar:has(.trips-range) { flex-wrap: wrap; }
+}

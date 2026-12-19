@@ -706,6 +706,8 @@ pub const TABLE: &[(&str, &str)] = &[
         "trips.confirm_delete_selected.other",
         "¿Eliminar {n} viajes y sus muestras? No se puede deshacer.",
     ),
+    ("trips.filters", "Filtros"),
+    ("trips.filters_done", "Listo"),
     ("trips.selected.one", "{n} viaje seleccionado"),
     ("trips.selected.other", "{n} viajes seleccionados"),
     (
