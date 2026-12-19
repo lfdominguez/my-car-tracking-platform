@@ -906,7 +906,10 @@ pub fn TripsPage() -> impl IntoView {
                         && open_trip_stale_since(t.last_point_at.as_deref(), &t.started_at).is_some();
                     let car = t.car_name.clone();
                     // Where the trip went is what tells rows apart; fall back to the car.
-                    let title = t.places_label().unwrap_or_else(|| car.clone());
+                    let places = t.places_label();
+                    // The subtitle names the car only when the title is the places.
+                    let sub_car = places.as_ref().map(|_| car.clone());
+                    let title = places.unwrap_or(car);
                     let started_raw = t.started_at.clone();
                     let started = move || pretty_started(&started_raw);
                     let purpose_raw = t.purpose.clone();
@@ -965,7 +968,10 @@ pub fn TripsPage() -> impl IntoView {
                                             {title}
                                         </span>
                                     </A>
-                                    <div class="trips-table-sub muted">{move || format!("{} · {car}", started())}</div>
+                                    <div class="trips-table-sub muted">{move || match &sub_car {
+                                        Some(car) => format!("{} · {car}", started()),
+                                        None => started(),
+                                    }}</div>
                                     {(!tags.is_empty()).then(|| view! {
                                         <div class="trip-tags" aria-label=tr!("trips.tags")>
                                             {tags.into_iter().map(|tag| {

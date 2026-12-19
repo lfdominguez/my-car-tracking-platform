@@ -4880,7 +4880,7 @@ button.cal-day:hover { box-shadow: inset 0 0 0 1px var(--text); }
 .trips-table-title { font-weight: var(--font-weight-body-bold); color: var(--text); }
 .trips-table-sub { font-size: var(--text-sm); margin-top: 0.15rem; }
 .trips-table-what .trip-tags { margin-top: var(--space-2); }
-.trips-table-status .trip-card-badges { justify-content: flex-start; }
+.trips-table-status .trip-card-badges { align-items: flex-start; }
 @media (max-width: 640px) {
   .trips-table td.num { text-align: left; }
   .trips-table td:first-child { display: block; }
